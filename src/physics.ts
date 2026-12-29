@@ -736,13 +736,44 @@ function createChoMesh(toonMap: THREE.DataTexture): THREE.Group {
 
 interface EnemyActor {
   root: THREE.Group;
-  rightArm: THREE.Group;
-  propGroup?: THREE.Group;
+  mesh: THREE.Mesh;
+  basePositions: Float32Array;
+  size: number;
   basePos: THREE.Vector3;
   phaseOffset: number;
   kind: RepVisualKind | MobVisualKind;
-  materials: THREE.MeshToonMaterial[];
+  material: THREE.MeshBasicMaterial;
   auraRing?: THREE.Mesh;
+}
+
+interface DeformParams {
+  scaleX: number;
+  scaleY: number;
+  swayX: number;
+  skewZ: number;
+  waveAmp: number;
+  wavePhase: number;
+}
+
+function deformSingleSprite(actor: EnemyActor, params: DeformParams): void {
+  const posAttr = actor.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const arr = posAttr.array as Float32Array;
+  const base = actor.basePositions;
+  const invSize = 1 / actor.size;
+
+  for (let i = 0; i < base.length; i += 3) {
+    const bx = base[i];
+    const by = base[i + 1];
+    const bz = base[i + 2];
+    const v = clamp(by * invSize, 0, 1); // 0=足元固定, 1=頭頂
+    const v2 = v * v;
+    const waveX = params.waveAmp > 0 ? Math.sin(params.wavePhase + v * 9.5) * params.waveAmp * v : 0;
+    const waveY = params.waveAmp > 0 ? Math.cos(params.wavePhase * 1.15 + v * 7.5) * params.waveAmp * 0.4 * v : 0;
+    arr[i] = bx * params.scaleX + params.swayX * v2 + waveX;
+    arr[i + 1] = by * params.scaleY + waveY;
+    arr[i + 2] = bz + params.skewZ * v2;
+  }
+  posAttr.needsUpdate = true;
 }
 
 interface BurstParticle {
@@ -813,347 +844,572 @@ function drawAnimeEye(
 }
 
 function createCharacterBodyTexture(kind: RepVisualKind | MobVisualKind): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 512);
-  ctx.clearRect(0, 0, 512, 512);
+  const [c, ctx] = makeCanvas(640, 640);
+  ctx.clearRect(0, 0, 640, 640);
+
+  const drawSparkle = (sx: number, sy: number, r: number, color: string) => {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.quadraticCurveTo(0, 0, 0, r);
+    ctx.quadraticCurveTo(0, 0, -r, 0);
+    ctx.quadraticCurveTo(0, 0, 0, -r);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
 
   if (kind === 'noble') {
-    // キングスライム（王道ファンタジーのぷるんとした青い王者スライム）
-    const bodyGrad = ctx.createLinearGradient(0, 140, 0, 468);
-    bodyGrad.addColorStop(0, '#60a5fa');
-    bodyGrad.addColorStop(0.65, '#2563eb');
+    // キングスライム（真紅マント＋宝石王冠＋艶やかスライム体＋水しぶきを1枚絵に統合）
+    // 背後の真紅マント
+    ctx.beginPath();
+    ctx.moveTo(156, 300);
+    ctx.quadraticCurveTo(72, 396, 86, 560);
+    ctx.quadraticCurveTo(320, 610, 554, 560);
+    ctx.quadraticCurveTo(568, 396, 484, 300);
+    ctx.closePath();
+    strokeAndFill(ctx, '#dc2626', 14);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(106, 540);
+    ctx.quadraticCurveTo(320, 586, 534, 540);
+    ctx.stroke();
+
+    // 水のドロップ演出
+    for (const [dx, dy, dr] of [
+      [112, 290, 20],
+      [532, 260, 18],
+      [556, 344, 12],
+      [92, 378, 13],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#7dd3fc', 6);
+    }
+
+    // ぷるんと大きな青い本体（足元y=590付近に接地）
+    const bodyGrad = ctx.createRadialGradient(255, 290, 40, 320, 420, 250);
+    bodyGrad.addColorStop(0, '#93c5fd');
+    bodyGrad.addColorStop(0.5, '#3b82f6');
     bodyGrad.addColorStop(1, '#1d4ed8');
     ctx.beginPath();
-    ctx.moveTo(82, 392);
-    ctx.bezierCurveTo(64, 240, 154, 152, 256, 152);
-    ctx.bezierCurveTo(358, 152, 448, 240, 430, 392);
-    ctx.quadraticCurveTo(256, 466, 82, 392);
+    ctx.moveTo(104, 520);
+    ctx.bezierCurveTo(76, 340, 188, 198, 320, 198);
+    ctx.bezierCurveTo(452, 198, 564, 340, 536, 520);
+    ctx.quadraticCurveTo(320, 612, 104, 520);
     ctx.closePath();
     ctx.fillStyle = bodyGrad;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 16;
     ctx.lineJoin = 'round';
     ctx.fill();
     ctx.stroke();
 
-    // ぷるんハイライト
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    // セル影（右下三日月）
+    ctx.fillStyle = 'rgba(23, 37, 84, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(174, 232, 38, 20, -0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(146, 272, 12, 0, Math.PI * 2);
+    ctx.moveTo(395, 224);
+    ctx.bezierCurveTo(510, 290, 548, 415, 520, 512);
+    ctx.quadraticCurveTo(400, 578, 256, 558);
+    ctx.quadraticCurveTo(452, 515, 395, 224);
+    ctx.closePath();
     ctx.fill();
 
-    // 王冠
+    // 強い艶ハイライト
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
     ctx.beginPath();
-    ctx.moveTo(166, 166);
-    ctx.lineTo(154, 72);
-    ctx.lineTo(212, 118);
-    ctx.lineTo(256, 52);
-    ctx.lineTo(300, 118);
-    ctx.lineTo(358, 72);
-    ctx.lineTo(346, 166);
-    ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 12);
-    ctx.beginPath();
-    ctx.arc(256, 128, 16, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#ef4444', 6);
-    ctx.beginPath();
-    ctx.arc(204, 138, 10, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#38bdf8', 5);
-    ctx.beginPath();
-    ctx.arc(308, 138, 10, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#38bdf8', 5);
-
-    // 凛々しいアニメ顔
-    drawAnimeEye(ctx, 206, 290, 26, 28, '#1e3a8a', false);
-    drawAnimeEye(ctx, 306, 290, 26, 28, '#1e3a8a', false);
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(164, 336, 20, 10, 0, 0, Math.PI * 2);
-    ctx.ellipse(348, 336, 20, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(222, 304, 48, 24, -0.58, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(256, 334, 34, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.arc(178, 358, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 豪華な金王冠
+    ctx.beginPath();
+    ctx.moveTo(192, 220);
+    ctx.lineTo(170, 94);
+    ctx.lineTo(256, 152);
+    ctx.lineTo(320, 58);
+    ctx.lineTo(384, 152);
+    ctx.lineTo(470, 94);
+    ctx.lineTo(448, 220);
+    ctx.quadraticCurveTo(320, 254, 192, 220);
     ctx.closePath();
-    strokeAndFill(ctx, '#e11d48', 8);
+    strokeAndFill(ctx, '#facc15', 14);
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(206, 206);
+    ctx.lineTo(194, 130);
+    ctx.lineTo(246, 174);
+    ctx.closePath();
+    ctx.fill();
+    // 王冠の宝石
+    ctx.beginPath();
+    ctx.arc(320, 174, 22, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#ef4444', 7);
+    ctx.beginPath();
+    ctx.arc(246, 186, 13, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#38bdf8', 6);
+    ctx.beginPath();
+    ctx.arc(394, 186, 13, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#38bdf8', 6);
+
+    // 堂々とした可愛い表情
+    drawAnimeEye(ctx, 254, 386, 32, 34, '#1e3a8a', false);
+    drawAnimeEye(ctx, 386, 386, 32, 34, '#1e3a8a', false);
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(198, 444, 24, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(442, 444, 24, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(320, 442, 44, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#e11d48', 10);
+
+    // 王者のちび腕（左は腰、右は威勢よく掲げた一体ポーズ）
+    ctx.beginPath();
+    ctx.ellipse(116, 424, 40, 32, -0.45, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#2563eb', 12);
+    ctx.beginPath();
+    ctx.ellipse(522, 376, 44, 34, 0.55, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#3b82f6', 12);
+    drawSparkle(486, 118, 26, '#fef08a');
+    drawSparkle(146, 146, 20, '#ffffff');
   } else if (kind === 'boss') {
-    // ダークドラゴン（王道ボス：翼・角・鱗・燃える瞳）
-    // 翼（左右）
+    // ダークドラゴン（大迫力の翼・尻尾・角・胸の魔石・鋭い爪腕を1枚絵に統合）
+    // 背後の尻尾
     ctx.beginPath();
-    ctx.moveTo(192, 236);
-    ctx.lineTo(26, 110);
-    ctx.lineTo(74, 214);
-    ctx.lineTo(38, 290);
-    ctx.lineTo(138, 316);
+    ctx.moveTo(410, 500);
+    ctx.quadraticCurveTo(596, 482, 594, 368);
+    ctx.quadraticCurveTo(548, 398, 526, 434);
+    ctx.quadraticCurveTo(498, 456, 392, 452);
     ctx.closePath();
-    strokeAndFill(ctx, '#6d28d9', 12);
-    ctx.beginPath();
-    ctx.moveTo(320, 236);
-    ctx.lineTo(486, 110);
-    ctx.lineTo(438, 214);
-    ctx.lineTo(474, 290);
-    ctx.lineTo(374, 316);
-    ctx.closePath();
-    strokeAndFill(ctx, '#6d28d9', 12);
-
-    // 胴体
-    ctx.beginPath();
-    ctx.moveTo(148, 456);
-    ctx.quadraticCurveTo(132, 300, 196, 236);
-    ctx.lineTo(316, 236);
-    ctx.quadraticCurveTo(380, 300, 364, 456);
-    ctx.closePath();
-    strokeAndFill(ctx, '#4c1d95', 13);
-
-    // お腹の装甲（金クリーム）
-    ctx.beginPath();
-    ctx.ellipse(256, 356, 66, 92, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde68a', 9);
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 6;
-    for (const y of [310, 352, 394]) {
+    strokeAndFill(ctx, '#581c87', 14);
+    // 翼（大きく左右展開、内側真紅グラデ）
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 290);
+      ctx.scale(dir, 1);
       ctx.beginPath();
-      ctx.moveTo(206, y);
-      ctx.quadraticCurveTo(256, y + 14, 306, y);
+      ctx.moveTo(54, 0);
+      ctx.lineTo(298, -196);
+      ctx.lineTo(250, -32);
+      ctx.lineTo(296, 86);
+      ctx.quadraticCurveTo(188, 92, 134, 152);
+      ctx.lineTo(66, 98);
+      ctx.closePath();
+      strokeAndFill(ctx, '#881337', 14);
+      // 翼の骨
+      ctx.strokeStyle = '#3b0764';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(54, 0);
+      ctx.lineTo(286, -182);
+      ctx.moveTo(54, 4);
+      ctx.lineTo(240, -28);
+      ctx.moveTo(54, 8);
+      ctx.lineTo(278, 78);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 両脚・爪
+    for (const sx of [232, 408]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, 560, 54, 36, 0, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#4c1d95', 14);
+      for (const cx of [-26, 0, 26]) {
+        ctx.beginPath();
+        ctx.moveTo(sx + cx - 10, 576);
+        ctx.lineTo(sx + cx, 608);
+        ctx.lineTo(sx + cx + 10, 576);
+        ctx.closePath();
+        strokeAndFill(ctx, '#facc15', 7);
+      }
+    }
+
+    // 堂々とした胴体
+    const dg = ctx.createLinearGradient(0, 240, 0, 560);
+    dg.addColorStop(0, '#6d28d9');
+    dg.addColorStop(1, '#3b0764');
+    ctx.beginPath();
+    ctx.moveTo(180, 544);
+    ctx.quadraticCurveTo(156, 360, 232, 264);
+    ctx.lineTo(408, 264);
+    ctx.quadraticCurveTo(484, 360, 460, 544);
+    ctx.closePath();
+    ctx.fillStyle = dg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 15;
+    ctx.fill();
+    ctx.stroke();
+
+    // 黄金鱗の腹部＋中央魔石コア
+    ctx.beginPath();
+    ctx.ellipse(320, 424, 84, 114, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fde68a', 11);
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 7;
+    for (const y of [356, 404, 452, 498]) {
+      ctx.beginPath();
+      ctx.moveTo(256, y);
+      ctx.quadraticCurveTo(320, y + 18, 384, y);
       ctx.stroke();
     }
-
-    // 頭
     ctx.beginPath();
-    ctx.ellipse(256, 188, 92, 80, 0, 0, Math.PI * 2);
+    ctx.moveTo(320, 314);
+    ctx.lineTo(354, 356);
+    ctx.lineTo(320, 398);
+    ctx.lineTo(286, 356);
+    ctx.closePath();
+    strokeAndFill(ctx, '#f43f5e', 9);
+    ctx.fillStyle = '#fecdd3';
+    ctx.beginPath();
+    ctx.moveTo(320, 328);
+    ctx.lineTo(334, 350);
+    ctx.lineTo(314, 358);
+    ctx.closePath();
+    ctx.fill();
+
+    // 左右の腕＋鋭い爪（構えポーズを1枚絵に統合）
+    ctx.beginPath();
+    ctx.moveTo(214, 312);
+    ctx.quadraticCurveTo(126, 362, 134, 434);
+    ctx.lineTo(192, 422);
+    ctx.quadraticCurveTo(196, 374, 240, 344);
+    ctx.closePath();
     strokeAndFill(ctx, '#5b21b6', 13);
-
-    // ツノ（黄金）
     ctx.beginPath();
-    ctx.moveTo(188, 134);
-    ctx.quadraticCurveTo(132, 62, 166, 26);
-    ctx.quadraticCurveTo(212, 68, 224, 120);
+    ctx.moveTo(426, 312);
+    ctx.quadraticCurveTo(516, 262, 540, 346);
+    ctx.lineTo(482, 366);
+    ctx.quadraticCurveTo(468, 336, 412, 354);
     ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 10);
-    ctx.beginPath();
-    ctx.moveTo(324, 134);
-    ctx.quadraticCurveTo(380, 62, 346, 26);
-    ctx.quadraticCurveTo(300, 68, 288, 120);
-    ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 10);
-
-    // 燃える瞳・キバ
-    drawAnimeEye(ctx, 214, 180, 24, 18, '#f43f5e', true);
-    drawAnimeEye(ctx, 298, 180, 24, 18, '#f43f5e', true);
-    ctx.beginPath();
-    ctx.moveTo(192, 226);
-    ctx.quadraticCurveTo(256, 204, 320, 226);
-    ctx.quadraticCurveTo(256, 266, 192, 226);
-    strokeAndFill(ctx, '#881337', 8);
-    // キバ
-    for (const tx of [214, 298]) {
-      ctx.beginPath();
-      ctx.moveTo(tx - 12, 222);
-      ctx.lineTo(tx, 246);
-      ctx.lineTo(tx + 12, 222);
-      ctx.closePath();
-      strokeAndFill(ctx, '#ffffff', 5);
+    strokeAndFill(ctx, '#5b21b6', 13);
+    for (const [px, py, dx] of [
+      [134, 430, -24],
+      [538, 344, 26],
+    ]) {
+      for (const oy of [-16, 8, 30]) {
+        ctx.beginPath();
+        ctx.moveTo(px, py + oy - 8);
+        ctx.lineTo(px + dx, py + oy + 8);
+        ctx.lineTo(px - dx * 0.25, py + oy + 12);
+        ctx.closePath();
+        strokeAndFill(ctx, '#fde047', 6);
+      }
     }
+
+    // 頭部＋大きく湾曲した黄金ツノ
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 178);
+      ctx.scale(dir, 1);
+      ctx.beginPath();
+      ctx.moveTo(74, -22);
+      ctx.quadraticCurveTo(164, -108, 128, -162);
+      ctx.quadraticCurveTo(64, -110, 42, -48);
+      ctx.closePath();
+      strokeAndFill(ctx, '#facc15', 13);
+      ctx.restore();
+    }
+
+    ctx.beginPath();
+    ctx.ellipse(320, 206, 118, 98, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#6d28d9', 15);
+    // 額クレスト
+    ctx.beginPath();
+    ctx.moveTo(320, 110);
+    ctx.lineTo(352, 162);
+    ctx.lineTo(320, 184);
+    ctx.lineTo(288, 162);
+    ctx.closePath();
+    strokeAndFill(ctx, '#f43f5e', 8);
+
+    // 燃える瞳・咆哮口・牙
+    drawAnimeEye(ctx, 264, 198, 30, 22, '#f43f5e', true);
+    drawAnimeEye(ctx, 376, 198, 30, 22, '#f43f5e', true);
+    ctx.beginPath();
+    ctx.moveTo(238, 250);
+    ctx.quadraticCurveTo(320, 224, 402, 250);
+    ctx.quadraticCurveTo(320, 302, 238, 250);
+    strokeAndFill(ctx, '#4c0519', 10);
+    for (const tx of [266, 374]) {
+      ctx.beginPath();
+      ctx.moveTo(tx - 16, 244);
+      ctx.lineTo(tx, 276);
+      ctx.lineTo(tx + 16, 244);
+      ctx.closePath();
+      strokeAndFill(ctx, '#ffffff', 6);
+    }
+    drawSparkle(118, 160, 22, '#f472b6');
+    drawSparkle(524, 152, 24, '#fde047');
   } else if (kind === 'wind_boy') {
-    // ウィンドゴブリン
-    // とがった耳
+    // ウィンドゴブリン（風渦＋葉ワンドを構えた1枚絵）
+    // 背後の風渦アクセント
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(176, 188);
-    ctx.lineTo(84, 142);
-    ctx.lineTo(164, 226);
+    ctx.arc(320, 340, 224, Math.PI * 0.9, Math.PI * 1.48);
+    ctx.stroke();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(320, 340, 196, Math.PI * 1.65, Math.PI * 2.15);
+    ctx.stroke();
+
+    // 足
+    for (const sx of [258, 382]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, 566, 46, 28, 0, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#78350f', 12);
+    }
+    // マント＆冒険者ベスト
+    ctx.beginPath();
+    ctx.moveTo(196, 326);
+    ctx.quadraticCurveTo(130, 444, 156, 540);
+    ctx.lineTo(484, 540);
+    ctx.quadraticCurveTo(510, 444, 444, 326);
     ctx.closePath();
+    strokeAndFill(ctx, '#0284c7', 14);
+    ctx.beginPath();
+    ctx.roundRect(198, 444, 244, 48, 14);
+    strokeAndFill(ctx, '#92400e', 11);
+    ctx.beginPath();
+    ctx.arc(320, 468, 22, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#facc15', 8);
+
+    // 大きな緑の葉ワンド（右手に一体化）
+    ctx.save();
+    ctx.translate(496, 328);
+    ctx.rotate(0.28);
+    ctx.beginPath();
+    ctx.roundRect(-16, -24, 32, 220, 12);
+    strokeAndFill(ctx, '#78350f', 11);
+    ctx.beginPath();
+    ctx.moveTo(0, -196);
+    ctx.bezierCurveTo(98, -148, 102, -32, 0, -2);
+    ctx.bezierCurveTo(-102, -32, -98, -148, 0, -196);
+    strokeAndFill(ctx, '#22c55e', 13);
+    ctx.strokeStyle = '#dcfce7';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(0, -168);
+    ctx.lineTo(0, -18);
+    ctx.stroke();
+    ctx.restore();
+
+    // 右手＆左手
+    ctx.beginPath();
+    ctx.arc(478, 388, 36, 0, Math.PI * 2);
     strokeAndFill(ctx, '#4ade80', 11);
     ctx.beginPath();
-    ctx.moveTo(336, 188);
-    ctx.lineTo(428, 142);
-    ctx.lineTo(348, 226);
-    ctx.closePath();
+    ctx.arc(178, 412, 36, 0, Math.PI * 2);
     strokeAndFill(ctx, '#4ade80', 11);
-    // 胴体（冒険者ベスト）
+
+    // とがった耳＋頭
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 228);
+      ctx.scale(dir, 1);
+      ctx.beginPath();
+      ctx.moveTo(86, -24);
+      ctx.lineTo(208, -74);
+      ctx.lineTo(106, 38);
+      ctx.closePath();
+      strokeAndFill(ctx, '#4ade80', 13);
+      ctx.restore();
+    }
     ctx.beginPath();
-    ctx.roundRect(156, 276, 200, 192, 42);
-    strokeAndFill(ctx, '#0284c7', 12);
+    ctx.arc(320, 232, 114, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#4ade80', 14);
+    // バンダナ＋結び目
     ctx.beginPath();
-    ctx.roundRect(154, 376, 204, 38, 12);
-    strokeAndFill(ctx, '#92400e', 10);
-    // 頭
+    ctx.roundRect(204, 138, 232, 42, 18);
+    strokeAndFill(ctx, '#fde047', 11);
     ctx.beginPath();
-    ctx.arc(256, 194, 92, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#4ade80', 12);
-    // バンダナ
-    ctx.beginPath();
-    ctx.roundRect(166, 122, 180, 32, 14);
-    strokeAndFill(ctx, '#fde047', 9);
-    // ニヤリ表情
-    drawAnimeEye(ctx, 218, 196, 21, 20, '#f59e0b', true);
-    drawAnimeEye(ctx, 294, 196, 21, 20, '#f59e0b', true);
-    ctx.beginPath();
-    ctx.arc(256, 232, 26, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.moveTo(192, 152);
+    ctx.lineTo(132, 118);
+    ctx.lineTo(154, 178);
     ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 7);
+    strokeAndFill(ctx, '#facc15', 9);
+    // 表情
+    drawAnimeEye(ctx, 272, 238, 26, 25, '#f59e0b', true);
+    drawAnimeEye(ctx, 368, 238, 26, 25, '#f59e0b', true);
+    ctx.beginPath();
+    ctx.arc(320, 282, 34, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#dc2626', 8);
   } else if (kind === 'tengu') {
-    // ストームインプ（小悪魔・嵐属性）
+    // ストームインプ（翼＋電撃オーブ＋嵐杖を1枚絵に統合）
     // 翼
-    ctx.beginPath();
-    ctx.moveTo(164, 286);
-    ctx.lineTo(54, 196);
-    ctx.lineTo(94, 296);
-    ctx.lineTo(154, 340);
-    ctx.closePath();
-    strokeAndFill(ctx, '#312e81', 11);
-    ctx.beginPath();
-    ctx.moveTo(348, 286);
-    ctx.lineTo(458, 196);
-    ctx.lineTo(418, 296);
-    ctx.lineTo(358, 340);
-    ctx.closePath();
-    strokeAndFill(ctx, '#312e81', 11);
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 326);
+      ctx.scale(dir, 1);
+      ctx.beginPath();
+      ctx.moveTo(54, -20);
+      ctx.lineTo(256, -158);
+      ctx.lineTo(212, 8);
+      ctx.lineTo(246, 94);
+      ctx.lineTo(86, 94);
+      ctx.closePath();
+      strokeAndFill(ctx, '#312e81', 13);
+      ctx.restore();
+    }
     // 胴体
     ctx.beginPath();
-    ctx.roundRect(160, 272, 192, 196, 46);
-    strokeAndFill(ctx, '#4338ca', 12);
-    // 頭
-    ctx.beginPath();
-    ctx.arc(256, 190, 92, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#6366f1', 12);
-    // 小さなツノ
+    ctx.roundRect(202, 316, 236, 236, 56);
+    strokeAndFill(ctx, '#4338ca', 14);
+    // 脚
+    for (const sx of [266, 374]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, 568, 40, 26, 0, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#312e81', 11);
+    }
+    // 頭＋金ツノ
     for (const [hx, dx] of [
-      [196, -24],
-      [316, 24],
+      [252, -36],
+      [388, 36],
     ]) {
       ctx.beginPath();
-      ctx.moveTo(hx - 18, 128);
-      ctx.lineTo(hx + dx, 62);
-      ctx.lineTo(hx + 22, 118);
+      ctx.moveTo(hx - 24, 152);
+      ctx.lineTo(hx + dx, 58);
+      ctx.lineTo(hx + 28, 142);
       ctx.closePath();
-      strokeAndFill(ctx, '#facc15', 9);
+      strokeAndFill(ctx, '#facc15', 11);
     }
-    drawAnimeEye(ctx, 218, 192, 22, 20, '#fde047', true);
-    drawAnimeEye(ctx, 294, 192, 22, 20, '#fde047', true);
     ctx.beginPath();
-    ctx.arc(256, 232, 24, 0.1 * Math.PI, 0.9 * Math.PI);
+    ctx.arc(320, 224, 114, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#6366f1', 14);
+    drawAnimeEye(ctx, 272, 222, 27, 25, '#fde047', true);
+    drawAnimeEye(ctx, 368, 222, 27, 25, '#fde047', true);
+    ctx.beginPath();
+    ctx.arc(320, 274, 30, 0.1 * Math.PI, 0.9 * Math.PI);
     ctx.closePath();
-    strokeAndFill(ctx, '#f43f5e', 7);
+    strokeAndFill(ctx, '#f43f5e', 8);
+
+    // 胸前で抱えた雷嵐オーブ＋両手＋稲妻
+    const orbG = ctx.createRadialGradient(310, 412, 10, 320, 424, 72);
+    orbG.addColorStop(0, '#ffffff');
+    orbG.addColorStop(0.5, '#38bdf8');
+    orbG.addColorStop(1, '#0284c7');
+    ctx.beginPath();
+    ctx.arc(320, 426, 68, 0, Math.PI * 2);
+    ctx.fillStyle = orbG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 11;
+    ctx.fill();
+    ctx.stroke();
+
+    for (const hx of [246, 394]) {
+      ctx.beginPath();
+      ctx.arc(hx, 434, 32, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#6366f1', 11);
+    }
+    // 稲妻アクセント
+    ctx.beginPath();
+    ctx.moveTo(156, 174);
+    ctx.lineTo(118, 240);
+    ctx.lineTo(158, 242);
+    ctx.lineTo(126, 308);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    drawSparkle(492, 178, 24, '#7dd3fc');
   } else {
-    // ルーンメイジ（赤金とんがり帽子の支援魔導士）
+    // ルーンメイジ（赤金とんがり帽子＋星杖＋きらめきを1枚絵に統合）
     // ローブ
     ctx.beginPath();
-    ctx.moveTo(140, 466);
-    ctx.quadraticCurveTo(156, 290, 204, 260);
-    ctx.lineTo(308, 260);
-    ctx.quadraticCurveTo(356, 290, 372, 466);
+    ctx.moveTo(160, 586);
+    ctx.quadraticCurveTo(186, 360, 244, 310);
+    ctx.lineTo(396, 310);
+    ctx.quadraticCurveTo(454, 360, 480, 586);
     ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 12);
+    strokeAndFill(ctx, '#dc2626', 14);
     ctx.beginPath();
-    ctx.roundRect(166, 368, 180, 36, 12);
-    strokeAndFill(ctx, '#facc15', 9);
-    // 頭
+    ctx.roundRect(198, 452, 244, 46, 14);
+    strokeAndFill(ctx, '#facc15', 11);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.arc(256, 206, 84, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde2c4', 12);
-    // とんがり魔法帽子
-    ctx.beginPath();
-    ctx.ellipse(256, 146, 134, 28, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#b91c1c', 12);
-    ctx.beginPath();
-    ctx.moveTo(180, 144);
-    ctx.quadraticCurveTo(222, 22, 314, 48);
-    ctx.quadraticCurveTo(298, 108, 332, 144);
-    ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 12);
-    // 帽子スター
-    ctx.beginPath();
-    ctx.arc(256, 108, 16, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde047', 6);
-    // ニコニコ目
-    drawAnimeEye(ctx, 222, 210, 18, 20, '#f59e0b');
-    drawAnimeEye(ctx, 290, 210, 18, 20, '#f59e0b');
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
-    ctx.beginPath();
-    ctx.arc(194, 232, 14, 0, Math.PI * 2);
-    ctx.arc(318, 232, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(256, 240, 20, 0, Math.PI);
-    ctx.closePath();
-    strokeAndFill(ctx, '#e11d48', 6);
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createPropTexture(kind: RepVisualKind | MobVisualKind): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.clearRect(0, 0, 256, 256);
-
-  if (kind === 'wind_boy') {
-    // 大きな風の葉ワンド
-    ctx.beginPath();
-    ctx.roundRect(114, 138, 26, 98, 10);
-    strokeAndFill(ctx, '#78350f', 9);
-    ctx.beginPath();
-    ctx.moveTo(128, 16);
-    ctx.bezierCurveTo(212, 42, 218, 142, 128, 164);
-    ctx.bezierCurveTo(38, 142, 44, 42, 128, 16);
-    strokeAndFill(ctx, '#22c55e', 11);
-    ctx.strokeStyle = '#dcfce7';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(128, 34);
-    ctx.lineTo(128, 152);
+    ctx.moveTo(184, 560);
+    ctx.quadraticCurveTo(320, 594, 456, 560);
     ctx.stroke();
-  } else if (kind === 'tengu') {
-    // 嵐の魔法杖
+
+    // 輝く星杖（右手に一体ポーズ）
+    ctx.save();
+    ctx.translate(496, 320);
+    ctx.rotate(0.24);
     ctx.beginPath();
-    ctx.roundRect(114, 92, 26, 148, 10);
-    strokeAndFill(ctx, '#1e1b4b', 9);
-    ctx.beginPath();
-    ctx.arc(128, 86, 56, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#38bdf8', 11);
-    ctx.beginPath();
-    ctx.arc(128, 86, 24, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde047', 7);
-  } else if (kind === 'drummer') {
-    // 光るルーン星杖
-    ctx.beginPath();
-    ctx.roundRect(114, 102, 26, 138, 10);
-    strokeAndFill(ctx, '#92400e', 9);
+    ctx.roundRect(-14, -30, 28, 260, 12);
+    strokeAndFill(ctx, '#92400e', 10);
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-      const r = i % 2 === 0 ? 64 : 28;
-      const x = 128 + Math.cos(a) * r;
-      const y = 84 + Math.sin(a) * r;
+      const r = i % 2 === 0 ? 78 : 34;
+      const x = Math.cos(a) * r;
+      const y = -74 + Math.sin(a) * r;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 10);
-  } else if (kind === 'noble') {
-    // キングスライムの青いぷるんハンド
+    strokeAndFill(ctx, '#facc15', 11);
     ctx.beginPath();
-    ctx.ellipse(134, 128, 62, 52, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#3b82f6', 11);
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.arc(0, -74, 22, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fef08a', 6);
+    ctx.restore();
+
+    // 両手
     ctx.beginPath();
-    ctx.ellipse(116, 108, 22, 12, -0.4, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // ダークドラゴンの爪腕
+    ctx.arc(478, 396, 34, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fde2c4', 10);
     ctx.beginPath();
-    ctx.roundRect(56, 106, 128, 86, 26);
-    strokeAndFill(ctx, '#6d28d9', 11);
+    ctx.arc(198, 412, 34, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fde2c4', 10);
+
+    // 頭
     ctx.beginPath();
-    ctx.moveTo(166, 98);
-    ctx.lineTo(222, 66);
-    ctx.lineTo(192, 132);
-    ctx.lineTo(232, 146);
-    ctx.lineTo(174, 174);
+    ctx.arc(320, 250, 104, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fde2c4', 14);
+    // とんがり魔法帽子
+    ctx.beginPath();
+    ctx.ellipse(320, 174, 174, 34, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#b91c1c', 13);
+    ctx.beginPath();
+    ctx.moveTo(212, 170);
+    ctx.quadraticCurveTo(268, 22, 392, 56);
+    ctx.quadraticCurveTo(368, 130, 428, 170);
     ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 9);
+    strokeAndFill(ctx, '#dc2626', 13);
+    ctx.beginPath();
+    ctx.arc(320, 128, 24, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#fde047', 8);
+
+    // 笑顔
+    drawAnimeEye(ctx, 276, 256, 22, 24, '#f59e0b');
+    drawAnimeEye(ctx, 364, 256, 22, 24, '#f59e0b');
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.44)';
+    ctx.beginPath();
+    ctx.arc(240, 286, 18, 0, Math.PI * 2);
+    ctx.arc(400, 286, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(320, 294, 26, 0, Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#e11d48', 7);
+
+    drawSparkle(136, 276, 24, '#fde047');
+    drawSparkle(524, 118, 22, '#ffffff');
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -1164,9 +1420,9 @@ function createPropTexture(kind: RepVisualKind | MobVisualKind): THREE.CanvasTex
 function buildCharacterShadow(radiusX: number, radiusZ: number): THREE.Mesh {
   const geo = new THREE.CircleGeometry(1, 24);
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x1a2e18,
+    color: 0x0f172a,
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.28,
   });
   const s = new THREE.Mesh(geo, mat);
   s.rotation.x = -Math.PI / 2;
@@ -1175,12 +1431,15 @@ function buildCharacterShadow(radiusX: number, radiusZ: number): THREE.Mesh {
   return s;
 }
 
-function buildRepresentativeActor(kind: RepVisualKind, pos: { x: number; y: number; z: number }): EnemyActor {
+function createSingleSpriteActor(
+  kind: RepVisualKind | MobVisualKind,
+  pos: { x: number; y: number; z: number },
+  size: number,
+  phaseOffset: number,
+  isBoss: boolean,
+): EnemyActor {
   const root = new THREE.Group();
-  const isBoss = kind === 'boss';
-  const materials: THREE.MeshToonMaterial[] = [];
-
-  root.add(buildCharacterShadow(isBoss ? 1.55 : 1.32, isBoss ? 0.72 : 0.62));
+  root.add(buildCharacterShadow(isBoss ? 1.65 : size * 0.44, isBoss ? 0.72 : size * 0.22));
 
   let auraRing: THREE.Mesh | undefined;
   if (isBoss) {
@@ -1192,7 +1451,7 @@ function buildRepresentativeActor(kind: RepVisualKind, pos: { x: number; y: numb
     actx.stroke();
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      actx.fillStyle = i % 2 === 0 ? '#fde047' : '#fb923c';
+      actx.fillStyle = i % 2 === 0 ? '#fde047' : '#f43f5e';
       actx.beginPath();
       actx.moveTo(128 + Math.cos(a) * 90, 128 + Math.sin(a) * 90);
       actx.lineTo(128 + Math.cos(a - 0.14) * 124, 128 + Math.sin(a - 0.14) * 124);
@@ -1203,102 +1462,48 @@ function buildRepresentativeActor(kind: RepVisualKind, pos: { x: number; y: numb
     const auraTex = new THREE.CanvasTexture(ac);
     auraTex.colorSpace = THREE.SRGBColorSpace;
     const auraMat = new THREE.MeshBasicMaterial({ map: auraTex, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-    auraRing = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 4.1), auraMat);
-    auraRing.position.set(0, 2.0, -0.25);
+    auraRing = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), auraMat);
+    auraRing.position.set(0, 2.05, -0.22);
     root.add(auraRing);
   }
 
-  const size = isBoss ? 3.55 : 3.05;
-  const bodyTex = createCharacterBodyTexture(kind);
-  const bodyMat = new THREE.MeshToonMaterial({
-    map: bodyTex,
+  // 足元 y=0 を原点に固定した細分割プレーン（1枚絵全体が滑らかに歪む）
+  const geo = new THREE.PlaneGeometry(size, size, 10, 10);
+  geo.translate(0, size * 0.48, 0);
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+  const basePositions = new Float32Array(posAttr.array as Float32Array);
+
+  const tex = createCharacterBodyTexture(kind);
+  const material = new THREE.MeshBasicMaterial({
+    map: tex,
     transparent: true,
-    alphaTest: 0.1,
+    alphaTest: 0.08,
     side: THREE.DoubleSide,
   });
-  materials.push(bodyMat);
-  const bodyPlane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), bodyMat);
-  bodyPlane.position.y = size * 0.48;
-  root.add(bodyPlane);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(isBoss ? 1.0 : 0.82, isBoss ? 1.72 : 1.48, 0.12);
-  const armTex = createPropTexture(kind);
-  const armMat = new THREE.MeshToonMaterial({
-    map: armTex,
-    transparent: true,
-    alphaTest: 0.1,
-    side: THREE.DoubleSide,
-  });
-  materials.push(armMat);
-  const armPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4), armMat);
-  armPlane.position.set(0.22, 0.08, 0);
-  rightArm.add(armPlane);
-  root.add(rightArm);
-
+  const mesh = new THREE.Mesh(geo, material);
+  root.add(mesh);
   root.position.set(pos.x, pos.y, pos.z);
+
   return {
     root,
-    rightArm,
+    mesh,
+    basePositions,
+    size,
     basePos: new THREE.Vector3(pos.x, pos.y, pos.z),
-    phaseOffset: 0,
+    phaseOffset,
     kind,
-    materials,
+    material,
     auraRing,
   };
 }
 
+function buildRepresentativeActor(kind: RepVisualKind, pos: { x: number; y: number; z: number }): EnemyActor {
+  const isBoss = kind === 'boss';
+  return createSingleSpriteActor(kind, pos, isBoss ? 3.85 : 3.25, 0, isBoss);
+}
+
 function buildMobActor(kind: MobVisualKind, pos: { x: number; y: number; z: number }, index: number): EnemyActor {
-  const root = new THREE.Group();
-  const materials: THREE.MeshToonMaterial[] = [];
-
-  root.add(buildCharacterShadow(0.95, 0.48));
-
-  const size = 2.25;
-  const bodyTex = createCharacterBodyTexture(kind);
-  const bodyMat = new THREE.MeshToonMaterial({
-    map: bodyTex,
-    transparent: true,
-    alphaTest: 0.1,
-    side: THREE.DoubleSide,
-  });
-  materials.push(bodyMat);
-  const bodyPlane = new THREE.Mesh(new THREE.PlaneGeometry(size, size), bodyMat);
-  bodyPlane.position.y = size * 0.48;
-  root.add(bodyPlane);
-
-  const rightArm = new THREE.Group();
-  const propGroup = new THREE.Group();
-  const propTex = createPropTexture(kind);
-  const propMat = new THREE.MeshToonMaterial({
-    map: propTex,
-    transparent: true,
-    alphaTest: 0.1,
-    side: THREE.DoubleSide,
-  });
-  materials.push(propMat);
-  const propPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), propMat);
-  if (kind === 'drummer') {
-    rightArm.position.set(0, 0.72, 0.16);
-    propPlane.position.set(0, 0, 0);
-  } else {
-    rightArm.position.set(pos.x < 0 ? 0.65 : -0.65, 1.05, 0.14);
-    propPlane.position.set(0, 0.36, 0);
-  }
-  propGroup.add(propPlane);
-  rightArm.add(propGroup);
-  root.add(rightArm);
-
-  root.position.set(pos.x, pos.y, pos.z);
-  return {
-    root,
-    rightArm,
-    propGroup,
-    basePos: new THREE.Vector3(pos.x, pos.y, pos.z),
-    phaseOffset: index * 1.9 + 0.6,
-    kind,
-    materials,
-  };
+  return createSingleSpriteActor(kind, pos, 2.45, index * 1.9 + 0.6, false);
 }
 
 export class TosenkyoPhysics {
@@ -2368,14 +2573,12 @@ export class TosenkyoPhysics {
   private updateEnemiesAndFx(dtSec: number, state: BoardRenderState): void {
     this.animClockSec += dtSec;
 
-    // 敵代表アニメーション（待機揺れ・構え振りかぶり・投擲振り抜き・被弾のけぞり・KO吹き飛び）
+    // 敵代表：足元固定の1枚絵全体で細かい歪み（呼吸・構え沈み込み・投擲伸び・被弾波打ち・KO吹き飛び）
     if (this.repActor) {
       const r = this.repActor;
-      const idleBob = Math.sin(this.animClockSec * 2.6) * 0.045;
-      const breathe = 1 + Math.sin(this.animClockSec * 2.6) * 0.025;
       if (r.auraRing) {
-        r.auraRing.rotation.z += dtSec * 0.65;
-        const pulse = 1 + Math.sin(this.animClockSec * 3.2) * 0.06;
+        r.auraRing.rotation.z += dtSec * 0.55;
+        const pulse = 1 + Math.sin(this.animClockSec * 2.8) * 0.045;
         r.auraRing.scale.setScalar(pulse);
       }
 
@@ -2386,45 +2589,52 @@ export class TosenkyoPhysics {
         r.root.rotation.set(0, 0, t * 4.5);
         r.root.scale.setScalar(Math.max(0.01, 1 - t));
       } else {
+        const breath = Math.sin(this.animClockSec * 2.1);
+        let scaleX = 1 - breath * 0.015;
+        let scaleY = 1 + breath * 0.024;
+        let swayX = Math.sin(this.animClockSec * 1.35) * 0.045;
+        let skewZ = 0;
+        let waveAmp = 0;
+        let wavePhase = this.animClockSec * 28;
         let recoilZ = 0;
-        let recoilRotZ = 0;
-        if (this.enemyRecoilTimer > 0) {
-          this.enemyRecoilTimer = Math.max(0, this.enemyRecoilTimer - dtSec);
-          const rt = this.enemyRecoilTimer / 0.42;
-          recoilZ = -Math.sin(rt * Math.PI) * 0.45;
-          recoilRotZ = Math.sin(rt * Math.PI * 3) * 0.16 * rt;
-        }
-        r.root.position.set(r.basePos.x, r.basePos.y + idleBob, r.basePos.z + recoilZ);
-        r.root.rotation.set(0, 0, recoilRotZ);
-        r.root.scale.set(1 / breathe, breathe, 1);
 
         if (state.isEnemyWindup) {
           const p = clamp(state.enemyWindupProgress, 0, 1);
-          r.rightArm.rotation.set(0, 0, 0.25 + p * 0.78);
+          scaleX += p * 0.07;
+          scaleY -= p * 0.08;
+          skewZ = -p * 0.28;
         } else if (state.isEnemyThrowing) {
-          r.rightArm.rotation.set(0, 0, -0.72);
-        } else {
-          r.rightArm.rotation.set(0, 0, Math.sin(this.animClockSec * 2.2) * 0.12);
+          scaleX -= 0.04;
+          scaleY += 0.07;
+          skewZ = 0.34;
         }
+
+        if (this.enemyRecoilTimer > 0) {
+          this.enemyRecoilTimer = Math.max(0, this.enemyRecoilTimer - dtSec);
+          const rt = this.enemyRecoilTimer / 0.42;
+          recoilZ = -Math.sin(rt * Math.PI) * 0.42;
+          waveAmp = 0.14 * rt;
+          scaleX += Math.sin(rt * Math.PI * 2) * 0.06 * rt;
+          scaleY -= Math.sin(rt * Math.PI * 2) * 0.05 * rt;
+        }
+
+        r.root.position.set(r.basePos.x, r.basePos.y, r.basePos.z + recoilZ);
+        r.root.rotation.set(0, 0, 0);
+        r.root.scale.setScalar(1);
+        deformSingleSprite(r, { scaleX, scaleY, swayX, skewZ, waveAmp, wavePhase });
       }
 
-      // 被弾白赤フラッシュ
+      // 被弾カラーフラッシュ（MeshBasicMaterial の color 乗算）
       if (this.enemyHitFlashTimer > 0) {
         this.enemyHitFlashTimer = Math.max(0, this.enemyHitFlashTimer - dtSec);
         const flashOn = Math.floor(this.enemyHitFlashTimer * 24) % 2 === 0;
-        for (const m of r.materials) {
-          m.emissive.setHex(flashOn ? 0xffffff : 0xef4444);
-          m.emissiveIntensity = flashOn ? 0.85 : 0.45;
-        }
+        r.material.color.setHex(flashOn ? 0xff7b7b : 0xffffff);
       } else {
-        for (const m of r.materials) {
-          m.emissive.setHex(0x000000);
-          m.emissiveIntensity = 0;
-        }
+        r.material.color.setHex(0xffffff);
       }
     }
 
-    // 雑魚アニメーション（団扇パタパタ / 小鼓ポンポン / 代表KO時に一斉撤退）
+    // 雑魚：足元固定の1枚絵全体で穏やかな呼吸としなりのみ（パーツ分割なし・飛び跳ねなし）
     for (const m of this.mobActors) {
       if (this.enemyKoActive) {
         const t = Math.min(1, this.enemyKoTimer / 0.65);
@@ -2437,18 +2647,19 @@ export class TosenkyoPhysics {
         m.root.rotation.set(0, 0, side * t * 3.8);
         m.root.scale.setScalar(Math.max(0.01, 1 - t));
       } else {
-        const speed = m.kind === 'tengu' ? 8.5 : m.kind === 'wind_boy' ? 6.0 : 5.2;
-        const wave = Math.sin(this.animClockSec * speed + m.phaseOffset);
-        const bounce = 1 + Math.abs(wave) * 0.04;
-        m.root.position.set(m.basePos.x, m.basePos.y + Math.abs(wave) * 0.09, m.basePos.z);
-        m.root.rotation.set(0, 0, wave * 0.045);
-        m.root.scale.set(1 / bounce, bounce, 1);
-        if (m.kind === 'drummer') {
-          m.rightArm.position.y = 0.72 + Math.abs(wave) * 0.14;
-          m.rightArm.rotation.set(0, 0, wave * 0.18);
-        } else {
-          m.rightArm.rotation.set(0, 0, wave * 0.42);
-        }
+        const breath = Math.sin(this.animClockSec * 2.4 + m.phaseOffset);
+        const swayX = Math.sin(this.animClockSec * 1.6 + m.phaseOffset) * 0.04;
+        m.root.position.copy(m.basePos);
+        m.root.rotation.set(0, 0, 0);
+        m.root.scale.setScalar(1);
+        deformSingleSprite(m, {
+          scaleX: 1 - breath * 0.014,
+          scaleY: 1 + breath * 0.024,
+          swayX,
+          skewZ: 0,
+          waveAmp: 0,
+          wavePhase: 0,
+        });
       }
     }
 
