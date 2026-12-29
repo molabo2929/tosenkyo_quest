@@ -1,6 +1,6 @@
 import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
-import { DURATIONS_MS, FAN_IDS, FANS, FX_CONFIG, PHYSICS_CONFIG } from './config';
+import { DURATIONS_MS, FAN_IDS, FANS, FX_CONFIG, PHYSICS_CONFIG, ULTIMATE_CONFIG } from './config';
 import type {
   AimState,
   BattleConfig,
@@ -10,6 +10,7 @@ import type {
   MobVisualKind,
   RepVisualKind,
   SkillType,
+  UltimateElement,
   WindVec,
   YakuEvaluation,
   YakuTier,
@@ -37,6 +38,7 @@ export interface BoardRenderState {
   isEnemyResult: boolean;
   enemyWindupProgress: number;
   cameraMode: CameraMode;
+  ultimateElement?: UltimateElement | null;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -71,7 +73,7 @@ function getFanMinY(body: CANNON.Body): number {
 
 // --- 2Dアニメ・トゥーン調 CanvasTexture & アウトライン生成 ---
 
-const INK = '#23171b';
+const INK = '#1a1122';
 
 function createToonGradientMap(): THREE.DataTexture {
   const data = new Uint8Array([
@@ -111,21 +113,21 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
 
 function createArenaStoneTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#dbe4f0';
+  ctx.fillStyle = '#2c344d';
   ctx.fillRect(0, 0, 512, 512);
 
-  // チェッカー調の明るい石畳ブロック
+  // 夜空に映える藍鼠色の石畳タイル
   const tile = 128;
   for (let row = 0; row < 4; row++) {
     for (let col = 0; col < 4; col++) {
       const alt = (row + col) % 2 === 0;
-      ctx.fillStyle = alt ? '#e2e8f0' : '#cbd5e1';
+      ctx.fillStyle = alt ? '#37415e' : '#2c344d';
       ctx.fillRect(col * tile, row * tile, tile, tile);
-      // 上端ハイライト（2Dセル調）
-      ctx.fillStyle = alt ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.32)';
+      // 上端ハイライト（月光の反射・2Dセル調）
+      ctx.fillStyle = alt ? 'rgba(226,232,240,0.18)' : 'rgba(192,132,252,0.12)';
       ctx.fillRect(col * tile + 4, row * tile + 4, tile - 8, 12);
       // 目地
-      ctx.strokeStyle = '#64748b';
+      ctx.strokeStyle = '#181e33';
       ctx.lineWidth = 6;
       ctx.strokeRect(col * tile + 2, row * tile + 2, tile - 4, tile - 4);
     }
@@ -150,36 +152,36 @@ function createMagicCircleTexture(): THREE.CanvasTexture {
 
   const cx = 256;
   const cy = 256;
-  // 柔らかい青光ベース
+  // 藤紫と金の除鬼陣ベース光
   const rad = ctx.createRadialGradient(cx, cy, 40, cx, cy, 240);
-  rad.addColorStop(0, 'rgba(56, 189, 248, 0.72)');
-  rad.addColorStop(0.65, 'rgba(37, 99, 235, 0.42)');
-  rad.addColorStop(1, 'rgba(37, 99, 235, 0)');
+  rad.addColorStop(0, 'rgba(192, 132, 252, 0.72)');
+  rad.addColorStop(0.55, 'rgba(126, 34, 206, 0.36)');
+  rad.addColorStop(1, 'rgba(30, 27, 75, 0)');
   ctx.fillStyle = rad;
   ctx.beginPath();
   ctx.arc(cx, cy, 240, 0, Math.PI * 2);
   ctx.fill();
 
-  // 金とシアンの魔法陣リング
+  // 金と藤紫の二重リング
   ctx.strokeStyle = '#fde047';
   ctx.lineWidth = 10;
   ctx.beginPath();
-  ctx.arc(cx, cy, 210, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 212, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = '#7dd3fc';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#c084fc';
+  ctx.lineWidth = 7;
   ctx.beginPath();
   ctx.arc(cx, cy, 180, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 六芒星幾何ライン
-  ctx.strokeStyle = '#fef08a';
-  ctx.lineWidth = 6;
+  // 八芒星の結界幾何ライン
+  ctx.strokeStyle = '#f5d0fe';
+  ctx.lineWidth = 5;
   for (let offset = 0; offset < 2; offset++) {
     ctx.beginPath();
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + (offset * Math.PI) / 3 - Math.PI / 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + (offset * Math.PI) / 4;
       const x = cx + Math.cos(a) * 176;
       const y = cy + Math.sin(a) * 176;
       if (i === 0) ctx.moveTo(x, y);
@@ -189,12 +191,12 @@ function createMagicCircleTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // 外周のルーン点
-  ctx.fillStyle = '#ffffff';
+  // 外周の藤花弁オーブ
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
+    ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#e879f9';
     ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * 195, cy + Math.sin(a) * 195, 7, 0, Math.PI * 2);
+    ctx.arc(cx + Math.cos(a) * 196, cy + Math.sin(a) * 196, i % 2 === 0 ? 8 : 6, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -203,130 +205,185 @@ function createMagicCircleTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function drawAnimeCloud(
+function drawWisteriaCluster(
   ctx: CanvasRenderingContext2D,
   x: number,
-  y: number,
-  w: number,
-  h: number,
-  fill: string,
+  topY: number,
+  length: number,
+  scale = 1,
 ): void {
   ctx.save();
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 5;
+  const rows = Math.max(4, Math.floor(length / (20 * scale)));
+  // 房の茎
+  ctx.strokeStyle = '#1e1b4b';
+  ctx.lineWidth = 4 * scale;
   ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
-  ctx.fill();
+  ctx.moveTo(x, topY);
+  ctx.lineTo(x, topY + length);
   ctx.stroke();
-  ctx.beginPath();
-  ctx.roundRect(x - w * 0.28, y - h * 0.85, w * 0.56, h * 0.72, h * 0.36);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillRect(x - w * 0.27, y - h * 0.55, w * 0.54, h * 0.45);
+  for (let i = 0; i < rows; i++) {
+    const t = i / rows;
+    const py = topY + i * 20 * scale + 10 * scale;
+    const spread = (1 - t * 0.72) * 26 * scale;
+    const col = i < rows * 0.35 ? '#7e22ce' : i < rows * 0.7 ? '#a855f7' : '#e879f9';
+    const hi = i < rows * 0.35 ? '#c084fc' : '#f5d0fe';
+    for (const dx of [-spread * 0.65, 0, spread * 0.65]) {
+      const r = (13 - t * 4.5) * scale;
+      ctx.fillStyle = col;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5 * scale;
+      ctx.beginPath();
+      ctx.ellipse(x + dx, py, r * 0.9, r * 1.15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = hi;
+      ctx.beginPath();
+      ctx.arc(x + dx - r * 0.25, py - r * 0.25, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
 function createFantasySkyBackdropTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(1024, 512);
-  // 爽やかなファンタジー昼空グラデーション
-  const sky = ctx.createLinearGradient(0, 0, 0, 420);
-  sky.addColorStop(0, '#0284c7');
-  sky.addColorStop(0.5, '#38bdf8');
-  sky.addColorStop(1, '#e0f2fe');
+  // 満月と藤の夜空グラデーション
+  const sky = ctx.createLinearGradient(0, 0, 0, 440);
+  sky.addColorStop(0, '#0a0e24');
+  sky.addColorStop(0.48, '#1b1e3b');
+  sky.addColorStop(1, '#312e81');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, 1024, 512);
 
-  // 白いアニメ雲
-  drawAnimeCloud(ctx, 180, 115, 220, 48, '#ffffff');
-  drawAnimeCloud(ctx, 830, 100, 240, 52, '#ffffff');
-  drawAnimeCloud(ctx, 512, 82, 190, 40, '#f0f9ff');
+  // きらめく夜空の星
+  for (let i = 0; i < 42; i++) {
+    const sx = ((i * 197 + 53) % 980) + 22;
+    const sy = ((i * 89 + 19) % 210) + 12;
+    const sr = i % 5 === 0 ? 3.4 : 2.0;
+    ctx.fillStyle = i % 3 === 0 ? '#fef08a' : '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // 遠景の青い山並み
-  ctx.fillStyle = '#60a5fa';
+  // 巨大な黄金の満月（オーラ付き）
+  const mx = 512;
+  const my = 162;
+  const moonHalo = ctx.createRadialGradient(mx, my, 48, mx, my, 195);
+  moonHalo.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+  moonHalo.addColorStop(0.45, 'rgba(250, 204, 21, 0.28)');
+  moonHalo.addColorStop(1, 'rgba(192, 132, 252, 0)');
+  ctx.fillStyle = moonHalo;
   ctx.beginPath();
-  ctx.moveTo(0, 380);
-  ctx.quadraticCurveTo(180, 210, 360, 340);
-  ctx.quadraticCurveTo(512, 230, 680, 340);
-  ctx.quadraticCurveTo(860, 200, 1024, 350);
+  ctx.arc(mx, my, 195, 0, Math.PI * 2);
+  ctx.fill();
+
+  const moonCore = ctx.createRadialGradient(mx - 18, my - 18, 12, mx, my, 98);
+  moonCore.addColorStop(0, '#fffef0');
+  moonCore.addColorStop(0.7, '#fef08a');
+  moonCore.addColorStop(1, '#facc15');
+  ctx.fillStyle = moonCore;
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(mx, my, 96, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // たなびく夜雲
+  ctx.fillStyle = 'rgba(49, 46, 129, 0.72)';
+  for (const [cx, cy, cw, ch] of [
+    [220, 145, 210, 26],
+    [820, 128, 220, 28],
+    [600, 215, 190, 22],
+  ]) {
+    ctx.beginPath();
+    ctx.roundRect(cx - cw / 2, cy - ch / 2, cw, ch, ch / 2);
+    ctx.fill();
+  }
+
+  // 遠景の暗い山並み
+  ctx.fillStyle = '#1e1b4b';
+  ctx.beginPath();
+  ctx.moveTo(0, 390);
+  ctx.quadraticCurveTo(170, 225, 355, 345);
+  ctx.quadraticCurveTo(512, 250, 685, 345);
+  ctx.quadraticCurveTo(860, 215, 1024, 350);
   ctx.lineTo(1024, 512);
   ctx.lineTo(0, 512);
   ctx.closePath();
   ctx.fill();
 
-  // 中央遠景のファンタジー城シルエット
-  ctx.fillStyle = '#bfdbfe';
-  ctx.strokeStyle = '#1e3a8a';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.roundRect(430, 205, 164, 175, 6);
-  ctx.fill();
-  ctx.stroke();
-  for (const [tx, tw, th] of [
-    [400, 46, 155],
-    [488, 48, 220],
-    [578, 46, 155],
+  // 遠景の楼閣シルエット（左右2棟＋中央の低い回廊）
+  ctx.fillStyle = '#141129';
+  ctx.strokeStyle = '#3b0764';
+  ctx.lineWidth = 4;
+  for (const [px, py, pw, ph] of [
+    [138, 274, 88, 130],
+    [800, 266, 94, 138],
   ]) {
-    ctx.fillStyle = '#dbeafe';
-    ctx.fillRect(tx, 380 - th, tw, th);
-    ctx.strokeRect(tx, 380 - th, tw, th);
-    ctx.fillStyle = '#2563eb';
-    ctx.beginPath();
-    ctx.moveTo(tx - 10, 380 - th);
-    ctx.lineTo(tx + tw / 2, 380 - th - 54);
-    ctx.lineTo(tx + tw + 10, 380 - th);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    ctx.fillRect(px, py, pw, ph);
+    // 三重の反り屋根シルエット
+    for (let tier = 0; tier < 3; tier++) {
+      const ry = py + tier * 36;
+      const rw = pw + 48 - tier * 14;
+      const rx = px + pw / 2;
+      ctx.beginPath();
+      ctx.moveTo(rx - rw / 2, ry + 12);
+      ctx.quadraticCurveTo(rx, ry - 18, rx + rw / 2, ry + 12);
+      ctx.lineTo(rx + rw * 0.36, ry + 20);
+      ctx.lineTo(rx - rw * 0.36, ry + 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    // 障子窓の微かな琥珀光
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(px + pw / 2 - 12, py + 48, 24, 20);
+    ctx.fillStyle = '#141129';
   }
 
-  // 浮島2つ（モンスト/パズドラ風ワールド感）
-  for (const [ix, iy] of [
-    [225, 225],
-    [800, 205],
-  ]) {
-    ctx.fillStyle = '#4ade80';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.ellipse(ix, iy, 68, 20, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.moveTo(ix - 54, iy + 8);
-    ctx.lineTo(ix, iy + 62);
-    ctx.lineTo(ix + 54, iy + 8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // 手前のコロシアム石欄干
-  ctx.fillStyle = '#e2e8f0';
+  // 下部の石欄干・木回廊
+  ctx.fillStyle = '#1f2340';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 8;
-  ctx.fillRect(0, 372, 1024, 140);
-  ctx.strokeRect(0, 372, 1024, 140);
-  ctx.fillStyle = '#94a3b8';
-  for (let x = 40; x < 1024; x += 128) {
-    ctx.fillRect(x, 386, 80, 126);
-    ctx.strokeRect(x, 386, 80, 126);
-  }
-  // 欄干の青い紋章バナー
+  ctx.fillRect(0, 384, 1024, 128);
+  ctx.strokeRect(0, 384, 1024, 128);
+  ctx.fillStyle = '#7f1d1d';
+  ctx.fillRect(0, 384, 1024, 18);
+  ctx.strokeRect(0, 384, 1024, 18);
+
+  // 朱塗りの柱と金紋垂れ幕
   for (const bx of [190, 834]) {
-    ctx.fillStyle = '#2563eb';
+    ctx.fillStyle = '#991b1b';
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(bx - 36, 376);
-    ctx.lineTo(bx + 36, 376);
-    ctx.lineTo(bx + 36, 466);
-    ctx.lineTo(bx, 496);
-    ctx.lineTo(bx - 36, 466);
+    ctx.moveTo(bx - 34, 396);
+    ctx.lineTo(bx + 34, 396);
+    ctx.lineTo(bx + 34, 474);
+    ctx.lineTo(bx, 502);
+    ctx.lineTo(bx - 34, 474);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  }
+
+  // 画面上部・両脇に垂れ下がる鮮やかな藤の花房（2Dベクター）
+  const clusters: Array<[number, number, number, number]> = [
+    [36, -6, 210, 1.05],
+    [94, -8, 165, 0.9],
+    [152, -4, 195, 0.95],
+    [224, -10, 128, 0.78],
+    [292, -12, 102, 0.72],
+    [734, -12, 106, 0.72],
+    [802, -10, 134, 0.8],
+    [872, -4, 198, 0.96],
+    [932, -8, 172, 0.92],
+    [988, -6, 214, 1.05],
+  ];
+  for (const [fx, fy, flen, fscale] of clusters) {
+    drawWisteriaCluster(ctx, fx, fy, flen, fscale);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -336,20 +393,21 @@ function createFantasySkyBackdropTexture(): THREE.CanvasTexture {
 
 function createColosseumWallTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 512);
-  const sky = ctx.createLinearGradient(0, 0, 0, 320);
-  sky.addColorStop(0, '#38bdf8');
-  sky.addColorStop(1, '#e0f2fe');
+  // 夜空〜藍グラデ
+  const sky = ctx.createLinearGradient(0, 0, 0, 340);
+  sky.addColorStop(0, '#0f1229');
+  sky.addColorStop(1, '#2a2654');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 256, 320);
+  ctx.fillRect(0, 0, 256, 340);
 
-  // 石造りの手すり・壁
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(0, 310, 256, 202);
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(0, 420, 256, 92);
+  // 下部の石垣・腰壁
+  ctx.fillStyle = '#2c344d';
+  ctx.fillRect(0, 326, 256, 186);
+  ctx.fillStyle = '#1e2438';
+  ctx.fillRect(0, 424, 256, 88);
 
-  // アーチ支柱
-  ctx.fillStyle = '#e2e8f0';
+  // 濃い朱塗りの柱
+  ctx.fillStyle = '#7f1d1d';
   ctx.strokeStyle = INK;
   ctx.lineWidth = 8;
   ctx.fillRect(0, 0, 34, 512);
@@ -357,24 +415,46 @@ function createColosseumWallTexture(): THREE.CanvasTexture {
   ctx.fillRect(222, 0, 34, 512);
   ctx.strokeRect(222, 0, 34, 512);
 
-  // 上部アーチ
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(0, 0, 256, 52);
-  ctx.strokeRect(0, 0, 256, 52);
+  // 上部の木梁
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(0, 0, 256, 48);
+  ctx.strokeRect(0, 0, 256, 48);
 
-  // バナー
-  ctx.fillStyle = '#ef4444';
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 6;
+  // 垂れ下がる藤の花房
+  drawWisteriaCluster(ctx, 64, 42, 130, 0.72);
+  drawWisteriaCluster(ctx, 194, 42, 118, 0.68);
+
+  // 吊り灯籠（温かな琥珀の光）
+  const lx = 128;
+  const ly = 160;
+  const glow = ctx.createRadialGradient(lx, ly, 12, lx, ly, 86);
+  glow.addColorStop(0, 'rgba(253, 224, 71, 0.72)');
+  glow.addColorStop(0.5, 'rgba(249, 115, 22, 0.25)');
+  glow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.moveTo(88, 56);
-  ctx.lineTo(168, 56);
-  ctx.lineTo(168, 224);
-  ctx.lineTo(128, 260);
-  ctx.lineTo(88, 224);
-  ctx.closePath();
+  ctx.arc(lx, ly, 86, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(lx, 48);
+  ctx.lineTo(lx, 112);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fef08a';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.roundRect(lx - 30, 118, 60, 86, 26);
   ctx.fill();
   ctx.stroke();
+  ctx.fillStyle = '#991b1b';
+  ctx.fillRect(lx - 22, 110, 44, 14);
+  ctx.strokeRect(lx - 22, 110, 44, 14);
+  ctx.fillRect(lx - 20, 198, 40, 12);
+  ctx.strokeRect(lx - 20, 198, 40, 12);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -384,13 +464,13 @@ function createColosseumWallTexture(): THREE.CanvasTexture {
 function createPedestalSideTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 256);
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#94a3b8');
-  g.addColorStop(1, '#475569');
+  g.addColorStop(0, '#334155');
+  g.addColorStop(1, '#111827');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
 
-  // 石ブロック線
-  ctx.strokeStyle = '#334155';
+  // 黒鉄・石ブロック線
+  ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(0, 86);
@@ -399,28 +479,28 @@ function createPedestalSideTexture(): THREE.CanvasTexture {
   ctx.lineTo(256, 172);
   ctx.stroke();
 
-  // 太い黒枠＋金枠
+  // 太い黒枠＋黄金縁取り
   ctx.strokeStyle = INK;
   ctx.lineWidth = 14;
   ctx.strokeRect(7, 7, 242, 242);
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(24, 24, 208, 208);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(22, 22, 212, 212);
 
-  // 発光する中央のクリスタル紋章（文字なし・完全ファンタジー）
-  ctx.fillStyle = '#0ea5e9';
-  ctx.strokeStyle = '#e0f2fe';
+  // 発光する藤紫の菱形ルーン
+  ctx.fillStyle = '#9333ea';
+  ctx.strokeStyle = '#f5d0fe';
   ctx.lineWidth = 8;
   ctx.beginPath();
-  ctx.moveTo(128, 60);
-  ctx.lineTo(180, 128);
-  ctx.lineTo(128, 196);
-  ctx.lineTo(76, 128);
+  ctx.moveTo(128, 56);
+  ctx.lineTo(182, 128);
+  ctx.lineTo(128, 200);
+  ctx.lineTo(74, 128);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#fef08a';
+  ctx.fillStyle = '#fde047';
   ctx.beginPath();
   ctx.moveTo(128, 92);
   ctx.lineTo(154, 128);
@@ -436,17 +516,17 @@ function createPedestalSideTexture(): THREE.CanvasTexture {
 
 function createPedestalTopTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(128, 128);
-  ctx.fillStyle = '#1d4ed8';
+  ctx.fillStyle = '#7f1d1d';
   ctx.fillRect(0, 0, 128, 128);
   ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 9;
   ctx.strokeRect(10, 10, 108, 108);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, 122, 122);
-  ctx.fillStyle = '#38bdf8';
+  ctx.fillStyle = '#e879f9';
   ctx.beginPath();
-  ctx.arc(64, 64, 26, 0, Math.PI * 2);
+  ctx.arc(64, 64, 24, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
@@ -455,98 +535,174 @@ function createPedestalTopTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createFanPaperTexture(style: FanPatternStyle, baseColor: string, accentColor: string): THREE.CanvasTexture {
+function createFanPaperTexture(
+  style: FanPatternStyle,
+  baseColor: string,
+  accentColor: string,
+  isEnemy = false,
+): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 256);
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, 512, 256);
 
-  if (style === 'seigaiha') {
-    // アクア・ウォータークリスタルウェーブ
+  if (isEnemy) {
+    // 敵の血鬼術扇：深紅〜漆黒＋三日月血紋
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#7dd3fc');
-    g.addColorStop(0.55, '#2563eb');
-    g.addColorStop(1, '#1e40af');
+    g.addColorStop(0, '#dc2626');
+    g.addColorStop(0.5, '#7f1d1d');
+    g.addColorStop(1, '#1c060c');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 512, 256);
 
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 6;
-    for (let x = 64; x <= 448; x += 96) {
-      ctx.beginPath();
-      ctx.arc(x, 150, 56, Math.PI, 0);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.beginPath();
-      ctx.moveTo(x, 46);
-      ctx.lineTo(x + 26, 98);
-      ctx.lineTo(x, 150);
-      ctx.lineTo(x - 26, 98);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (style === 'gold_leaf') {
-    // ナイトシールド／ドラゴンオーブ
-    ctx.fillStyle = accentColor;
-    ctx.beginPath();
-    ctx.roundRect(24, 18, 464, 48, 22);
-    ctx.fill();
+    ctx.fillStyle = '#fca5a5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(256, 136, 70, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#450a0a';
+    ctx.beginPath();
+    ctx.arc(286, 124, 58, 0, Math.PI * 2);
+    ctx.fill();
 
-    for (const [sx, sy, sr] of [
-      [110, 155, 32],
-      [256, 165, 46],
-      [402, 155, 32],
-    ]) {
-      ctx.fillStyle = accentColor;
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 7;
+    for (const dx of [-130, 130]) {
       ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(256 + dx, 44);
+      ctx.quadraticCurveTo(256 + dx * 1.4, 136, 256 + dx * 0.85, 224);
       ctx.stroke();
     }
-  } else if (style === 'wakakusa') {
-    // エメラルド若草 × 白い風スワール
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#6ee7b7');
-    g.addColorStop(0.5, '#10b981');
-    g.addColorStop(1, '#047857');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 512, 256);
-
-    ctx.strokeStyle = '#ffffff';
+  } else if (style === 'seigaiha') {
+    // 水波の扇：緑×黒の市松模様＋蒼い波飛沫
+    const cell = 64;
+    for (let row = 0; row < 4; row++) {
+      for (let col = 0; col < 8; col++) {
+        ctx.fillStyle = (row + col) % 2 === 0 ? '#10b981' : '#111827';
+        ctx.fillRect(col * cell, row * cell, cell, cell);
+      }
+    }
+    ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 10;
     ctx.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
+    for (let x = 56; x <= 460; x += 128) {
       ctx.beginPath();
-      ctx.moveTo(24 + i * 28, 70 + i * 52);
-      ctx.quadraticCurveTo(256, 12 + i * 56, 488 - i * 28, 74 + i * 52);
+      ctx.moveTo(x - 52, 200);
+      ctx.quadraticCurveTo(x, 60, x + 52, 168);
       ctx.stroke();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x - 42, 184);
+      ctx.quadraticCurveTo(x + 4, 86, x + 44, 160);
+      ctx.stroke();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 10;
     }
-  } else {
-    // 鮮やかな朱橙 × 金ダイヤ
+  } else if (style === 'gold_leaf') {
+    // 岩鉄の重扇：深緑×黄金の数珠・菱鉄模様
     const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#fb923c');
-    g.addColorStop(0.55, '#ea580c');
-    g.addColorStop(1, '#c2410c');
+    g.addColorStop(0, '#166534');
+    g.addColorStop(0.55, '#14532d');
+    g.addColorStop(1, '#052e16');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 512, 256);
 
-    ctx.fillStyle = accentColor;
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(0, 128);
+    ctx.lineTo(512, 128);
+    ctx.stroke();
+    for (const [bx, by, br] of [
+      [88, 128, 30],
+      [172, 128, 36],
+      [256, 128, 44],
+      [340, 128, 36],
+      [424, 128, 30],
+    ]) {
+      ctx.fillStyle = accentColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(bx - br * 0.25, by - br * 0.25, br * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (style === 'wakakusa') {
+    // 雷閃の軽扇：山吹橙〜黄グラデ＋白の鱗三角＋稲妻ライン
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#fef08a');
+    g.addColorStop(0.55, '#f59e0b');
+    g.addColorStop(1, '#d97706');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+
+    ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 4;
-    for (let x = 64; x <= 448; x += 96) {
-      for (const y of [86, 178]) {
+    ctx.lineWidth = 3;
+    for (let row = 0; row < 3; row++) {
+      const y = 62 + row * 72;
+      const offset = row % 2 === 0 ? 0 : 48;
+      for (let x = offset - 24; x < 536; x += 96) {
         ctx.beginPath();
-        ctx.moveTo(x, y - 34);
-        ctx.lineTo(x + 34, y);
-        ctx.lineTo(x, y + 34);
-        ctx.lineTo(x - 34, y);
+        ctx.moveTo(x + 28, y - 28);
+        ctx.lineTo(x + 56, y + 20);
+        ctx.lineTo(x, y + 20);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
       }
     }
+    ctx.strokeStyle = '#fef9c3';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(64, 56);
+    ctx.lineTo(148, 124);
+    ctx.lineTo(116, 136);
+    ctx.lineTo(220, 204);
+    ctx.moveTo(310, 52);
+    ctx.lineTo(392, 118);
+    ctx.lineTo(360, 134);
+    ctx.lineTo(462, 206);
+    ctx.stroke();
+  } else {
+    // 烈火の扇：白→黄金→真紅の燃え上がる炎模様
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#fefce8');
+    g.addColorStop(0.32, '#fde047');
+    g.addColorStop(0.68, '#f97316');
+    g.addColorStop(1, '#dc2626');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 512, 256);
+
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 512; x += 64) {
+      ctx.quadraticCurveTo(x + 16, 70, x + 32, 148);
+      ctx.quadraticCurveTo(x + 48, 42, x + 64, 256);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 512; x += 64) {
+      ctx.quadraticCurveTo(x + 22, 138, x + 32, 194);
+      ctx.quadraticCurveTo(x + 46, 128, x + 64, 256);
+    }
+    ctx.closePath();
+    ctx.fill();
   }
 
   // 外縁の黒インク枠＋金トリム
@@ -561,7 +717,7 @@ function createFanPaperTexture(style: FanPatternStyle, baseColor: string, accent
   ctx.lineWidth = 4;
   for (let i = 1; i < folds; i++) {
     const x = (i / folds) * 512;
-    ctx.strokeStyle = 'rgba(35,23,27,0.34)';
+    ctx.strokeStyle = 'rgba(26,17,34,0.34)';
     ctx.beginPath();
     ctx.moveTo(x, 0);
     ctx.lineTo(x, 256);
@@ -677,8 +833,8 @@ function createChoMesh(toonMap: THREE.DataTexture): THREE.Group {
   const group = new THREE.Group();
   const c = PHYSICS_CONFIG.cho;
 
-  // 台座（サファイアブルー＋ゴールドリング＋太め黒輪郭）
-  const baseMat = new THREE.MeshToonMaterial({ color: 0x2563eb, gradientMap: toonMap });
+  // 台座（藤紫＋黄金リング＋太め黒輪郭）
+  const baseMat = new THREE.MeshToonMaterial({ color: 0x7e22ce, gradientMap: toonMap });
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(c.baseRadiusTop, c.baseRadiusBottom, c.baseHeight, 24),
     baseMat,
@@ -697,14 +853,13 @@ function createChoMesh(toonMap: THREE.DataTexture): THREE.Group {
   band.position.y = c.baseOffsetY - 0.01;
   group.add(band);
 
-  // クリスタルウィング型の的プレート
+  // 蝶の翅型クリスタル的プレート（藤と蒼金のコラボ意匠）
   const shape = new THREE.Shape();
-  shape.moveTo(0, -0.24);
-  shape.lineTo(0.28, 0.06);
-  shape.lineTo(0.14, 0.28);
-  shape.lineTo(0, 0.16);
-  shape.lineTo(-0.14, 0.28);
-  shape.lineTo(-0.28, 0.06);
+  shape.moveTo(0, -0.2);
+  shape.quadraticCurveTo(0.28, -0.1, 0.28, 0.14);
+  shape.quadraticCurveTo(0.16, 0.3, 0, 0.12);
+  shape.quadraticCurveTo(-0.16, 0.3, -0.28, 0.14);
+  shape.quadraticCurveTo(-0.28, -0.1, 0, -0.2);
   shape.closePath();
 
   const finGeo = new THREE.ExtrudeGeometry(shape, {
@@ -716,7 +871,7 @@ function createChoMesh(toonMap: THREE.DataTexture): THREE.Group {
   });
   finGeo.center();
 
-  const finMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonMap });
+  const finMat = new THREE.MeshToonMaterial({ color: 0xe879f9, gradientMap: toonMap });
   const fin = new THREE.Mesh(finGeo, finMat);
   fin.position.y = c.finOffsetY;
   fin.castShadow = true;
@@ -724,11 +879,11 @@ function createChoMesh(toonMap: THREE.DataTexture): THREE.Group {
   addToonOutline(fin, 1.12, 1.12, 1.28);
   group.add(fin);
 
-  const accentGeo = new THREE.OctahedronGeometry(0.11, 0);
+  const accentGeo = new THREE.OctahedronGeometry(0.1, 0);
   const accentMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const gem = new THREE.Mesh(accentGeo, accentMat);
   gem.position.set(0, c.finOffsetY + 0.02, 0);
-  gem.scale.set(0.95, 1.2, 0.65);
+  gem.scale.set(0.85, 1.35, 0.65);
   group.add(gem);
 
   return group;
@@ -866,550 +1021,516 @@ function createCharacterBodyTexture(kind: RepVisualKind | MobVisualKind): THREE.
   };
 
   if (kind === 'noble') {
-    // キングスライム（真紅マント＋宝石王冠＋艶やかスライム体＋水しぶきを1枚絵に統合）
-    // 背後の真紅マント
+    // 傀儡の鬼（青白の肌・赤い血鬼術糸・深紅羽織・鋭い瞳と牙を1枚絵に統合）
+    // 背後の血鬼術の赤い糸網
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 5;
+    for (const [x1, y1, x2, y2] of [
+      [54, 150, 586, 480],
+      [74, 490, 566, 130],
+      [110, 84, 530, 560],
+      [52, 320, 588, 290],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#fca5a5';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(156, 300);
-    ctx.quadraticCurveTo(72, 396, 86, 560);
-    ctx.quadraticCurveTo(320, 610, 554, 560);
-    ctx.quadraticCurveTo(568, 396, 484, 300);
+    ctx.arc(320, 320, 210, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 裾の広がった黒〜深紅の鬼着物・羽織
+    ctx.beginPath();
+    ctx.moveTo(156, 304);
+    ctx.lineTo(84, 584);
+    ctx.lineTo(556, 584);
+    ctx.lineTo(484, 304);
     ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 14);
-    ctx.strokeStyle = '#fde047';
+    strokeAndFill(ctx, '#1e1b2e', 14);
+
+    // 羽織の深紅裏地と菱紋
+    ctx.beginPath();
+    ctx.moveTo(222, 314);
+    ctx.lineTo(156, 584);
+    ctx.lineTo(484, 584);
+    ctx.lineTo(418, 314);
+    ctx.closePath();
+    strokeAndFill(ctx, '#7f1d1d', 10);
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(188, 520);
+    ctx.lineTo(240, 486);
+    ctx.lineTo(292, 520);
+    ctx.lineTo(348, 486);
+    ctx.lineTo(400, 520);
+    ctx.lineTo(452, 486);
+    ctx.stroke();
+
+    // 帯
+    ctx.beginPath();
+    ctx.roundRect(210, 412, 220, 42, 10);
+    strokeAndFill(ctx, '#dc2626', 10);
+    ctx.beginPath();
+    ctx.moveTo(260, 314);
+    ctx.lineTo(320, 414);
+    ctx.lineTo(380, 314);
+    ctx.closePath();
+    strokeAndFill(ctx, '#e2e8f0', 9);
+
+    // 一体ポーズの袖＋白い両手（赤い糸を操る手つき）
+    ctx.beginPath();
+    ctx.ellipse(144, 410, 56, 36, -0.45, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#1e1b2e', 12);
+    ctx.beginPath();
+    ctx.arc(108, 392, 28, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#e2e8f0', 10);
+    ctx.beginPath();
+    ctx.ellipse(494, 372, 58, 36, 0.55, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#1e1b2e', 12);
+    ctx.beginPath();
+    ctx.arc(528, 344, 28, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#e2e8f0', 10);
+
+    // 後ろ髪（蒼白〜薄灰のトゲ髪）
+    ctx.beginPath();
+    ctx.moveTo(192, 284);
+    ctx.lineTo(154, 232);
+    ctx.lineTo(186, 174);
+    ctx.lineTo(222, 114);
+    ctx.lineTo(320, 82);
+    ctx.lineTo(418, 114);
+    ctx.lineTo(454, 174);
+    ctx.lineTo(486, 232);
+    ctx.lineTo(448, 284);
+    ctx.closePath();
+    strokeAndFill(ctx, '#cbd5e1', 13);
+
+    // 青白い鬼の顔
+    ctx.beginPath();
+    ctx.ellipse(320, 236, 108, 104, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#f1f5f9', 14);
+
+    // 額の赤い蜘蛛点紋様
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(320, 174, 12, 0, Math.PI * 2);
+    ctx.arc(282, 192, 7, 0, Math.PI * 2);
+    ctx.arc(358, 192, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 鋭い前髪
+    ctx.beginPath();
+    ctx.moveTo(206, 224);
+    ctx.lineTo(240, 146);
+    ctx.lineTo(276, 198);
+    ctx.lineTo(320, 126);
+    ctx.lineTo(366, 200);
+    ctx.lineTo(400, 146);
+    ctx.lineTo(434, 224);
+    ctx.quadraticCurveTo(396, 122, 320, 92);
+    ctx.quadraticCurveTo(244, 122, 206, 224);
+    ctx.closePath();
+    strokeAndFill(ctx, '#e2e8f0', 11);
+
+    // 深紅の鋭い瞳（縦スリット風）
+    drawAnimeEye(ctx, 270, 240, 26, 22, '#dc2626', true);
+    drawAnimeEye(ctx, 370, 240, 26, 22, '#dc2626', true);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(267, 228, 6, 26);
+    ctx.fillRect(367, 228, 6, 26);
+
+    // 冷たい笑み＋牙
+    ctx.beginPath();
+    ctx.moveTo(282, 294);
+    ctx.quadraticCurveTo(320, 316, 358, 294);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(294, 299);
+    ctx.lineTo(302, 314);
+    ctx.lineTo(310, 302);
+    ctx.moveTo(330, 302);
+    ctx.lineTo(338, 314);
+    ctx.lineTo(346, 299);
+    ctx.closePath();
+    strokeAndFill(ctx, '#ffffff', 4);
+    drawSparkle(538, 180, 20, '#ef4444');
+    drawSparkle(102, 210, 18, '#fca5a5');
+  } else if (kind === 'boss') {
+    // 上弦・月蝕の鬼（長髪・角・黒紅衣装・浮遊する血の三日月刃を1枚絵に統合）
+    // 背後の血月刃アーク
+    for (const [cx, cy, r, sa, ea] of [
+      [118, 260, 108, Math.PI * 0.6, Math.PI * 1.65],
+      [522, 260, 108, -Math.PI * 0.65, Math.PI * 0.4],
+    ]) {
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 22;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, sa, ea);
+      ctx.stroke();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, sa + 0.1, ea - 0.1);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 広がる長い銀紅の長髪シルエット
+    ctx.beginPath();
+    ctx.moveTo(182, 214);
+    ctx.quadraticCurveTo(96, 360, 128, 558);
+    ctx.lineTo(512, 558);
+    ctx.quadraticCurveTo(544, 360, 458, 214);
+    ctx.closePath();
+    strokeAndFill(ctx, '#4c0519', 15);
+
+    // 堂々とした黒紅の魔王着物
+    ctx.beginPath();
+    ctx.moveTo(168, 588);
+    ctx.quadraticCurveTo(156, 360, 224, 272);
+    ctx.lineTo(416, 272);
+    ctx.quadraticCurveTo(484, 360, 472, 588);
+    ctx.closePath();
+    strokeAndFill(ctx, '#180c1c', 15);
+
+    // 金の豪華な縁取りと深紅の帯
+    ctx.beginPath();
+    ctx.moveTo(246, 282);
+    ctx.lineTo(320, 412);
+    ctx.lineTo(394, 282);
+    ctx.closePath();
+    strokeAndFill(ctx, '#991b1b', 11);
+    ctx.beginPath();
+    ctx.roundRect(198, 412, 244, 54, 14);
+    strokeAndFill(ctx, '#b91c1c', 11);
+    ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.moveTo(106, 540);
-    ctx.quadraticCurveTo(320, 586, 534, 540);
+    ctx.moveTo(208, 439);
+    ctx.lineTo(432, 439);
     ctx.stroke();
-
-    // 水のドロップ演出
-    for (const [dx, dy, dr] of [
-      [112, 290, 20],
-      [532, 260, 18],
-      [556, 344, 12],
-      [92, 378, 13],
-    ]) {
-      ctx.beginPath();
-      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
-      strokeAndFill(ctx, '#7dd3fc', 6);
-    }
-
-    // ぷるんと大きな青い本体（足元y=590付近に接地）
-    const bodyGrad = ctx.createRadialGradient(255, 290, 40, 320, 420, 250);
-    bodyGrad.addColorStop(0, '#93c5fd');
-    bodyGrad.addColorStop(0.5, '#3b82f6');
-    bodyGrad.addColorStop(1, '#1d4ed8');
-    ctx.beginPath();
-    ctx.moveTo(104, 520);
-    ctx.bezierCurveTo(76, 340, 188, 198, 320, 198);
-    ctx.bezierCurveTo(452, 198, 564, 340, 536, 520);
-    ctx.quadraticCurveTo(320, 612, 104, 520);
-    ctx.closePath();
-    ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 16;
-    ctx.lineJoin = 'round';
-    ctx.fill();
-    ctx.stroke();
-
-    // セル影（右下三日月）
-    ctx.fillStyle = 'rgba(23, 37, 84, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(395, 224);
-    ctx.bezierCurveTo(510, 290, 548, 415, 520, 512);
-    ctx.quadraticCurveTo(400, 578, 256, 558);
-    ctx.quadraticCurveTo(452, 515, 395, 224);
-    ctx.closePath();
-    ctx.fill();
-
-    // 強い艶ハイライト
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.beginPath();
-    ctx.ellipse(222, 304, 48, 24, -0.58, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(178, 358, 16, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 豪華な金王冠
-    ctx.beginPath();
-    ctx.moveTo(192, 220);
-    ctx.lineTo(170, 94);
-    ctx.lineTo(256, 152);
-    ctx.lineTo(320, 58);
-    ctx.lineTo(384, 152);
-    ctx.lineTo(470, 94);
-    ctx.lineTo(448, 220);
-    ctx.quadraticCurveTo(320, 254, 192, 220);
-    ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 14);
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.moveTo(206, 206);
-    ctx.lineTo(194, 130);
-    ctx.lineTo(246, 174);
-    ctx.closePath();
-    ctx.fill();
-    // 王冠の宝石
-    ctx.beginPath();
-    ctx.arc(320, 174, 22, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#ef4444', 7);
-    ctx.beginPath();
-    ctx.arc(246, 186, 13, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#38bdf8', 6);
-    ctx.beginPath();
-    ctx.arc(394, 186, 13, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#38bdf8', 6);
-
-    // 堂々とした可愛い表情
-    drawAnimeEye(ctx, 254, 386, 32, 34, '#1e3a8a', false);
-    drawAnimeEye(ctx, 386, 386, 32, 34, '#1e3a8a', false);
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.36)';
-    ctx.beginPath();
-    ctx.ellipse(198, 444, 24, 12, 0, 0, Math.PI * 2);
-    ctx.ellipse(442, 444, 24, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(320, 442, 44, 0.08 * Math.PI, 0.92 * Math.PI);
-    ctx.closePath();
-    strokeAndFill(ctx, '#e11d48', 10);
-
-    // 王者のちび腕（左は腰、右は威勢よく掲げた一体ポーズ）
-    ctx.beginPath();
-    ctx.ellipse(116, 424, 40, 32, -0.45, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#2563eb', 12);
-    ctx.beginPath();
-    ctx.ellipse(522, 376, 44, 34, 0.55, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#3b82f6', 12);
-    drawSparkle(486, 118, 26, '#fef08a');
-    drawSparkle(146, 146, 20, '#ffffff');
-  } else if (kind === 'boss') {
-    // ダークドラゴン（大迫力の翼・尻尾・角・胸の魔石・鋭い爪腕を1枚絵に統合）
-    // 背後の尻尾
-    ctx.beginPath();
-    ctx.moveTo(410, 500);
-    ctx.quadraticCurveTo(596, 482, 594, 368);
-    ctx.quadraticCurveTo(548, 398, 526, 434);
-    ctx.quadraticCurveTo(498, 456, 392, 452);
-    ctx.closePath();
-    strokeAndFill(ctx, '#581c87', 14);
-    // 翼（大きく左右展開、内側真紅グラデ）
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(320, 290);
-      ctx.scale(dir, 1);
-      ctx.beginPath();
-      ctx.moveTo(54, 0);
-      ctx.lineTo(298, -196);
-      ctx.lineTo(250, -32);
-      ctx.lineTo(296, 86);
-      ctx.quadraticCurveTo(188, 92, 134, 152);
-      ctx.lineTo(66, 98);
-      ctx.closePath();
-      strokeAndFill(ctx, '#881337', 14);
-      // 翼の骨
-      ctx.strokeStyle = '#3b0764';
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.moveTo(54, 0);
-      ctx.lineTo(286, -182);
-      ctx.moveTo(54, 4);
-      ctx.lineTo(240, -28);
-      ctx.moveTo(54, 8);
-      ctx.lineTo(278, 78);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 両脚・爪
-    for (const sx of [232, 408]) {
-      ctx.beginPath();
-      ctx.ellipse(sx, 560, 54, 36, 0, 0, Math.PI * 2);
-      strokeAndFill(ctx, '#4c1d95', 14);
-      for (const cx of [-26, 0, 26]) {
-        ctx.beginPath();
-        ctx.moveTo(sx + cx - 10, 576);
-        ctx.lineTo(sx + cx, 608);
-        ctx.lineTo(sx + cx + 10, 576);
-        ctx.closePath();
-        strokeAndFill(ctx, '#facc15', 7);
-      }
-    }
-
-    // 堂々とした胴体
-    const dg = ctx.createLinearGradient(0, 240, 0, 560);
-    dg.addColorStop(0, '#6d28d9');
-    dg.addColorStop(1, '#3b0764');
-    ctx.beginPath();
-    ctx.moveTo(180, 544);
-    ctx.quadraticCurveTo(156, 360, 232, 264);
-    ctx.lineTo(408, 264);
-    ctx.quadraticCurveTo(484, 360, 460, 544);
-    ctx.closePath();
-    ctx.fillStyle = dg;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 15;
-    ctx.fill();
-    ctx.stroke();
-
-    // 黄金鱗の腹部＋中央魔石コア
-    ctx.beginPath();
-    ctx.ellipse(320, 424, 84, 114, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde68a', 11);
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 7;
-    for (const y of [356, 404, 452, 498]) {
-      ctx.beginPath();
-      ctx.moveTo(256, y);
-      ctx.quadraticCurveTo(320, y + 18, 384, y);
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(320, 314);
-    ctx.lineTo(354, 356);
-    ctx.lineTo(320, 398);
-    ctx.lineTo(286, 356);
-    ctx.closePath();
-    strokeAndFill(ctx, '#f43f5e', 9);
-    ctx.fillStyle = '#fecdd3';
-    ctx.beginPath();
-    ctx.moveTo(320, 328);
-    ctx.lineTo(334, 350);
-    ctx.lineTo(314, 358);
-    ctx.closePath();
-    ctx.fill();
-
-    // 左右の腕＋鋭い爪（構えポーズを1枚絵に統合）
-    ctx.beginPath();
-    ctx.moveTo(214, 312);
-    ctx.quadraticCurveTo(126, 362, 134, 434);
-    ctx.lineTo(192, 422);
-    ctx.quadraticCurveTo(196, 374, 240, 344);
-    ctx.closePath();
-    strokeAndFill(ctx, '#5b21b6', 13);
-    ctx.beginPath();
-    ctx.moveTo(426, 312);
-    ctx.quadraticCurveTo(516, 262, 540, 346);
-    ctx.lineTo(482, 366);
-    ctx.quadraticCurveTo(468, 336, 412, 354);
-    ctx.closePath();
-    strokeAndFill(ctx, '#5b21b6', 13);
-    for (const [px, py, dx] of [
-      [134, 430, -24],
-      [538, 344, 26],
-    ]) {
-      for (const oy of [-16, 8, 30]) {
-        ctx.beginPath();
-        ctx.moveTo(px, py + oy - 8);
-        ctx.lineTo(px + dx, py + oy + 8);
-        ctx.lineTo(px - dx * 0.25, py + oy + 12);
-        ctx.closePath();
-        strokeAndFill(ctx, '#fde047', 6);
-      }
-    }
-
-    // 頭部＋大きく湾曲した黄金ツノ
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(320, 178);
-      ctx.scale(dir, 1);
-      ctx.beginPath();
-      ctx.moveTo(74, -22);
-      ctx.quadraticCurveTo(164, -108, 128, -162);
-      ctx.quadraticCurveTo(64, -110, 42, -48);
-      ctx.closePath();
-      strokeAndFill(ctx, '#facc15', 13);
-      ctx.restore();
-    }
-
-    ctx.beginPath();
-    ctx.ellipse(320, 206, 118, 98, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#6d28d9', 15);
-    // 額クレスト
-    ctx.beginPath();
-    ctx.moveTo(320, 110);
-    ctx.lineTo(352, 162);
-    ctx.lineTo(320, 184);
-    ctx.lineTo(288, 162);
-    ctx.closePath();
-    strokeAndFill(ctx, '#f43f5e', 8);
-
-    // 燃える瞳・咆哮口・牙
-    drawAnimeEye(ctx, 264, 198, 30, 22, '#f43f5e', true);
-    drawAnimeEye(ctx, 376, 198, 30, 22, '#f43f5e', true);
-    ctx.beginPath();
-    ctx.moveTo(238, 250);
-    ctx.quadraticCurveTo(320, 224, 402, 250);
-    ctx.quadraticCurveTo(320, 302, 238, 250);
-    strokeAndFill(ctx, '#4c0519', 10);
-    for (const tx of [266, 374]) {
-      ctx.beginPath();
-      ctx.moveTo(tx - 16, 244);
-      ctx.lineTo(tx, 276);
-      ctx.lineTo(tx + 16, 244);
-      ctx.closePath();
-      strokeAndFill(ctx, '#ffffff', 6);
-    }
-    drawSparkle(118, 160, 22, '#f472b6');
-    drawSparkle(524, 152, 24, '#fde047');
-  } else if (kind === 'wind_boy') {
-    // ウィンドゴブリン（風渦＋葉ワンドを構えた1枚絵）
-    // 背後の風渦アクセント
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(320, 340, 224, Math.PI * 0.9, Math.PI * 1.48);
-    ctx.stroke();
-    ctx.strokeStyle = '#bae6fd';
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.arc(320, 340, 196, Math.PI * 1.65, Math.PI * 2.15);
-    ctx.stroke();
-
-    // 足
-    for (const sx of [258, 382]) {
-      ctx.beginPath();
-      ctx.ellipse(sx, 566, 46, 28, 0, 0, Math.PI * 2);
-      strokeAndFill(ctx, '#78350f', 12);
-    }
-    // マント＆冒険者ベスト
-    ctx.beginPath();
-    ctx.moveTo(196, 326);
-    ctx.quadraticCurveTo(130, 444, 156, 540);
-    ctx.lineTo(484, 540);
-    ctx.quadraticCurveTo(510, 444, 444, 326);
-    ctx.closePath();
-    strokeAndFill(ctx, '#0284c7', 14);
-    ctx.beginPath();
-    ctx.roundRect(198, 444, 244, 48, 14);
-    strokeAndFill(ctx, '#92400e', 11);
-    ctx.beginPath();
-    ctx.arc(320, 468, 22, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#facc15', 8);
-
-    // 大きな緑の葉ワンド（右手に一体化）
-    ctx.save();
-    ctx.translate(496, 328);
-    ctx.rotate(0.28);
-    ctx.beginPath();
-    ctx.roundRect(-16, -24, 32, 220, 12);
-    strokeAndFill(ctx, '#78350f', 11);
-    ctx.beginPath();
-    ctx.moveTo(0, -196);
-    ctx.bezierCurveTo(98, -148, 102, -32, 0, -2);
-    ctx.bezierCurveTo(-102, -32, -98, -148, 0, -196);
-    strokeAndFill(ctx, '#22c55e', 13);
-    ctx.strokeStyle = '#dcfce7';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(0, -168);
-    ctx.lineTo(0, -18);
-    ctx.stroke();
-    ctx.restore();
-
-    // 右手＆左手
-    ctx.beginPath();
-    ctx.arc(478, 388, 36, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#4ade80', 11);
-    ctx.beginPath();
-    ctx.arc(178, 412, 36, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#4ade80', 11);
-
-    // とがった耳＋頭
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(320, 228);
-      ctx.scale(dir, 1);
-      ctx.beginPath();
-      ctx.moveTo(86, -24);
-      ctx.lineTo(208, -74);
-      ctx.lineTo(106, 38);
-      ctx.closePath();
-      strokeAndFill(ctx, '#4ade80', 13);
-      ctx.restore();
-    }
-    ctx.beginPath();
-    ctx.arc(320, 232, 114, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#4ade80', 14);
-    // バンダナ＋結び目
-    ctx.beginPath();
-    ctx.roundRect(204, 138, 232, 42, 18);
-    strokeAndFill(ctx, '#fde047', 11);
-    ctx.beginPath();
-    ctx.moveTo(192, 152);
-    ctx.lineTo(132, 118);
-    ctx.lineTo(154, 178);
-    ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 9);
-    // 表情
-    drawAnimeEye(ctx, 272, 238, 26, 25, '#f59e0b', true);
-    drawAnimeEye(ctx, 368, 238, 26, 25, '#f59e0b', true);
-    ctx.beginPath();
-    ctx.arc(320, 282, 34, 0.08 * Math.PI, 0.92 * Math.PI);
-    ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 8);
-  } else if (kind === 'tengu') {
-    // ストームインプ（翼＋電撃オーブ＋嵐杖を1枚絵に統合）
-    // 翼
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(320, 326);
-      ctx.scale(dir, 1);
-      ctx.beginPath();
-      ctx.moveTo(54, -20);
-      ctx.lineTo(256, -158);
-      ctx.lineTo(212, 8);
-      ctx.lineTo(246, 94);
-      ctx.lineTo(86, 94);
-      ctx.closePath();
-      strokeAndFill(ctx, '#312e81', 13);
-      ctx.restore();
-    }
-    // 胴体
-    ctx.beginPath();
-    ctx.roundRect(202, 316, 236, 236, 56);
-    strokeAndFill(ctx, '#4338ca', 14);
-    // 脚
-    for (const sx of [266, 374]) {
-      ctx.beginPath();
-      ctx.ellipse(sx, 568, 40, 26, 0, 0, Math.PI * 2);
-      strokeAndFill(ctx, '#312e81', 11);
-    }
-    // 頭＋金ツノ
-    for (const [hx, dx] of [
-      [252, -36],
-      [388, 36],
-    ]) {
-      ctx.beginPath();
-      ctx.moveTo(hx - 24, 152);
-      ctx.lineTo(hx + dx, 58);
-      ctx.lineTo(hx + 28, 142);
-      ctx.closePath();
-      strokeAndFill(ctx, '#facc15', 11);
-    }
-    ctx.beginPath();
-    ctx.arc(320, 224, 114, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#6366f1', 14);
-    drawAnimeEye(ctx, 272, 222, 27, 25, '#fde047', true);
-    drawAnimeEye(ctx, 368, 222, 27, 25, '#fde047', true);
-    ctx.beginPath();
-    ctx.arc(320, 274, 30, 0.1 * Math.PI, 0.9 * Math.PI);
-    ctx.closePath();
-    strokeAndFill(ctx, '#f43f5e', 8);
-
-    // 胸前で抱えた雷嵐オーブ＋両手＋稲妻
-    const orbG = ctx.createRadialGradient(310, 412, 10, 320, 424, 72);
-    orbG.addColorStop(0, '#ffffff');
-    orbG.addColorStop(0.5, '#38bdf8');
-    orbG.addColorStop(1, '#0284c7');
-    ctx.beginPath();
-    ctx.arc(320, 426, 68, 0, Math.PI * 2);
-    ctx.fillStyle = orbG;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 11;
-    ctx.fill();
-    ctx.stroke();
-
-    for (const hx of [246, 394]) {
-      ctx.beginPath();
-      ctx.arc(hx, 434, 32, 0, Math.PI * 2);
-      strokeAndFill(ctx, '#6366f1', 11);
-    }
-    // 稲妻アクセント
-    ctx.beginPath();
-    ctx.moveTo(156, 174);
-    ctx.lineTo(118, 240);
-    ctx.lineTo(158, 242);
-    ctx.lineTo(126, 308);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 12;
-    ctx.stroke();
-    drawSparkle(492, 178, 24, '#7dd3fc');
-  } else {
-    // ルーンメイジ（赤金とんがり帽子＋星杖＋きらめきを1枚絵に統合）
-    // ローブ
-    ctx.beginPath();
-    ctx.moveTo(160, 586);
-    ctx.quadraticCurveTo(186, 360, 244, 310);
-    ctx.lineTo(396, 310);
-    ctx.quadraticCurveTo(454, 360, 480, 586);
-    ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 14);
-    ctx.beginPath();
-    ctx.roundRect(198, 452, 244, 46, 14);
-    strokeAndFill(ctx, '#facc15', 11);
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 9;
     ctx.beginPath();
     ctx.moveTo(184, 560);
     ctx.quadraticCurveTo(320, 594, 456, 560);
     ctx.stroke();
 
-    // 輝く星杖（右手に一体ポーズ）
-    ctx.save();
-    ctx.translate(496, 320);
-    ctx.rotate(0.24);
+    // 一体ポーズの袖＋鋭い爪手
     ctx.beginPath();
-    ctx.roundRect(-14, -30, 28, 260, 12);
-    strokeAndFill(ctx, '#92400e', 10);
+    ctx.moveTo(212, 306);
+    ctx.quadraticCurveTo(112, 344, 126, 444);
+    ctx.lineTo(188, 434);
+    ctx.quadraticCurveTo(192, 376, 232, 352);
+    ctx.closePath();
+    strokeAndFill(ctx, '#450a0a', 13);
     ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-      const r = i % 2 === 0 ? 78 : 34;
-      const x = Math.cos(a) * r;
-      const y = -74 + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    ctx.moveTo(428, 306);
+    ctx.quadraticCurveTo(528, 282, 536, 386);
+    ctx.lineTo(476, 392);
+    ctx.quadraticCurveTo(466, 354, 410, 356);
+    ctx.closePath();
+    strokeAndFill(ctx, '#450a0a', 13);
+    for (const [hx, hy] of [
+      [130, 436],
+      [532, 380],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, 28, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#e2e8f0', 10);
     }
+
+    // 湾曲した漆黒＆黄金の鬼角
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(320, 174);
+      ctx.scale(dir, 1);
+      ctx.beginPath();
+      ctx.moveTo(72, -16);
+      ctx.quadraticCurveTo(164, -108, 128, -164);
+      ctx.quadraticCurveTo(64, -110, 42, -46);
+      ctx.closePath();
+      strokeAndFill(ctx, '#facc15', 13);
+      ctx.restore();
+    }
+
+    // 蒼白の顔＋銀紅の逆立つ前髪
+    ctx.beginPath();
+    ctx.ellipse(320, 206, 114, 102, 0, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#f8fafc', 15);
+    ctx.beginPath();
+    ctx.moveTo(194, 210);
+    ctx.lineTo(232, 104);
+    ctx.lineTo(286, 168);
+    ctx.lineTo(320, 76);
+    ctx.lineTo(356, 168);
+    ctx.lineTo(408, 104);
+    ctx.lineTo(446, 210);
+    ctx.quadraticCurveTo(404, 88, 320, 68);
+    ctx.quadraticCurveTo(236, 88, 194, 210);
     ctx.closePath();
-    strokeAndFill(ctx, '#facc15', 11);
-    ctx.beginPath();
-    ctx.arc(0, -74, 22, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fef08a', 6);
-    ctx.restore();
+    strokeAndFill(ctx, '#e2e8f0', 12);
 
-    // 両手
+    // 赤と金の鬼眼＋額の月蝕紋
+    ctx.fillStyle = '#dc2626';
     ctx.beginPath();
-    ctx.arc(478, 396, 34, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde2c4', 10);
-    ctx.beginPath();
-    ctx.arc(198, 412, 34, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde2c4', 10);
-
-    // 頭
-    ctx.beginPath();
-    ctx.arc(320, 250, 104, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde2c4', 14);
-    // とんがり魔法帽子
-    ctx.beginPath();
-    ctx.ellipse(320, 174, 174, 34, 0, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#b91c1c', 13);
-    ctx.beginPath();
-    ctx.moveTo(212, 170);
-    ctx.quadraticCurveTo(268, 22, 392, 56);
-    ctx.quadraticCurveTo(368, 130, 428, 170);
-    ctx.closePath();
-    strokeAndFill(ctx, '#dc2626', 13);
-    ctx.beginPath();
-    ctx.arc(320, 128, 24, 0, Math.PI * 2);
-    strokeAndFill(ctx, '#fde047', 8);
-
-    // 笑顔
-    drawAnimeEye(ctx, 276, 256, 22, 24, '#f59e0b');
-    drawAnimeEye(ctx, 364, 256, 22, 24, '#f59e0b');
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.44)';
-    ctx.beginPath();
-    ctx.arc(240, 286, 18, 0, Math.PI * 2);
-    ctx.arc(400, 286, 18, 0, Math.PI * 2);
+    ctx.arc(320, 148, 18, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = '#180c1c';
     ctx.beginPath();
-    ctx.arc(320, 294, 26, 0, Math.PI);
-    ctx.closePath();
-    strokeAndFill(ctx, '#e11d48', 7);
+    ctx.arc(328, 144, 14, 0, Math.PI * 2);
+    ctx.fill();
 
-    drawSparkle(136, 276, 24, '#fde047');
-    drawSparkle(524, 118, 22, '#ffffff');
+    drawAnimeEye(ctx, 266, 206, 28, 22, '#ef4444', true);
+    drawAnimeEye(ctx, 374, 206, 28, 22, '#ef4444', true);
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(266, 208, 9, 0, Math.PI * 2);
+    ctx.arc(374, 208, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 不敵な咆哮口＋牙
+    ctx.beginPath();
+    ctx.moveTo(256, 258);
+    ctx.quadraticCurveTo(320, 236, 384, 258);
+    ctx.quadraticCurveTo(320, 300, 256, 258);
+    strokeAndFill(ctx, '#450a0a', 9);
+    for (const tx of [280, 360]) {
+      ctx.beginPath();
+      ctx.moveTo(tx - 12, 254);
+      ctx.lineTo(tx, 282);
+      ctx.lineTo(tx + 12, 254);
+      ctx.closePath();
+      strokeAndFill(ctx, '#ffffff', 5);
+    }
+    drawSparkle(114, 152, 24, '#f43f5e');
+    drawSparkle(526, 148, 26, '#fde047');
+  } else if (kind === 'wind_boy') {
+    // 疾風の鬼童（青い鬼角・碧の旋風オーラ・鋭い笑顔を1枚絵に統合）
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(320, 336, 226, Math.PI * 0.85, Math.PI * 1.48);
+    ctx.stroke();
+    ctx.strokeStyle = '#6ee7b7';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(320, 336, 200, Math.PI * 1.65, Math.PI * 2.18);
+    ctx.stroke();
+
+    for (const sx of [258, 382]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, 566, 46, 28, 0, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#1e293b', 12);
+    }
+    // 藍〜青緑の鬼童衣
+    ctx.beginPath();
+    ctx.moveTo(192, 324);
+    ctx.quadraticCurveTo(132, 444, 156, 544);
+    ctx.lineTo(484, 544);
+    ctx.quadraticCurveTo(508, 444, 448, 324);
+    ctx.closePath();
+    strokeAndFill(ctx, '#0f766e', 14);
+    ctx.beginPath();
+    ctx.roundRect(198, 440, 244, 44, 12);
+    strokeAndFill(ctx, '#fde047', 10);
+
+    // 拳＆構えポーズ（一体化）
+    ctx.beginPath();
+    ctx.arc(174, 408, 36, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#5eead4', 11);
+    ctx.beginPath();
+    ctx.arc(470, 374, 38, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#5eead4', 11);
+
+    // 青い鬼角
+    for (const [hx, dx] of [
+      [252, -32],
+      [388, 32],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(hx - 22, 152);
+      ctx.lineTo(hx + dx, 66);
+      ctx.lineTo(hx + 24, 144);
+      ctx.closePath();
+      strokeAndFill(ctx, '#38bdf8', 11);
+    }
+
+    // 頭＋トゲ髪
+    ctx.beginPath();
+    ctx.arc(320, 232, 114, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#99f6e4', 14);
+    ctx.beginPath();
+    ctx.moveTo(202, 210);
+    ctx.lineTo(222, 124);
+    ctx.lineTo(274, 168);
+    ctx.lineTo(320, 96);
+    ctx.lineTo(366, 168);
+    ctx.lineTo(418, 124);
+    ctx.lineTo(438, 210);
+    ctx.quadraticCurveTo(320, 108, 202, 210);
+    ctx.closePath();
+    strokeAndFill(ctx, '#115e59', 12);
+
+    drawAnimeEye(ctx, 272, 240, 26, 24, '#f59e0b', true);
+    drawAnimeEye(ctx, 368, 240, 26, 24, '#f59e0b', true);
+    ctx.beginPath();
+    ctx.arc(320, 286, 36, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#dc2626', 8);
+    drawSparkle(492, 198, 22, '#6ee7b7');
+  } else if (kind === 'tengu') {
+    // 烈風の鬼女（紫長髪・紅い風刃オーラ・鋭い金眼を1枚絵に統合）
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(320, 326, 226, Math.PI * 0.65, Math.PI * 1.25);
+    ctx.stroke();
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(320, 326, 214, Math.PI * 1.75, Math.PI * 2.35);
+    ctx.stroke();
+
+    // 広がる紫長髪
+    ctx.beginPath();
+    ctx.moveTo(190, 216);
+    ctx.quadraticCurveTo(106, 370, 142, 560);
+    ctx.lineTo(498, 560);
+    ctx.quadraticCurveTo(534, 370, 450, 216);
+    ctx.closePath();
+    strokeAndFill(ctx, '#3b0764', 14);
+
+    // 濃紫の振袖着物
+    ctx.beginPath();
+    ctx.moveTo(192, 316);
+    ctx.lineTo(148, 578);
+    ctx.lineTo(492, 578);
+    ctx.lineTo(448, 316);
+    ctx.closePath();
+    strokeAndFill(ctx, '#581c87', 14);
+    ctx.beginPath();
+    ctx.roundRect(216, 424, 208, 42, 12);
+    strokeAndFill(ctx, '#dc2626', 10);
+
+    // 顔
+    ctx.beginPath();
+    ctx.arc(320, 224, 108, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#f3e8ff', 14);
+    // 前髪
+    ctx.beginPath();
+    ctx.moveTo(208, 210);
+    ctx.lineTo(246, 120);
+    ctx.lineTo(300, 174);
+    ctx.lineTo(344, 118);
+    ctx.lineTo(396, 174);
+    ctx.lineTo(432, 210);
+    ctx.quadraticCurveTo(320, 96, 208, 210);
+    ctx.closePath();
+    strokeAndFill(ctx, '#4c1d95', 12);
+
+    // 頬の紅紋・金瞳
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(228, 258);
+    ctx.lineTo(256, 266);
+    ctx.moveTo(412, 258);
+    ctx.lineTo(384, 266);
+    ctx.stroke();
+
+    drawAnimeEye(ctx, 272, 224, 26, 22, '#facc15', true);
+    drawAnimeEye(ctx, 368, 224, 26, 22, '#facc15', true);
+    ctx.beginPath();
+    ctx.arc(320, 274, 26, 0.1 * Math.PI, 0.9 * Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#9f1239', 7);
+    drawSparkle(492, 168, 24, '#f472b6');
+  } else {
+    // 血鼓の鬼（黄金衝撃波と赤い血鼓を胸前に抱えた1枚絵）
+    // 背後へ広がる衝撃波リング
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(320, 404, 216, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#f87171';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(320, 404, 176, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 袴＋胴体
+    ctx.beginPath();
+    ctx.moveTo(164, 586);
+    ctx.lineTo(192, 314);
+    ctx.lineTo(448, 314);
+    ctx.lineTo(476, 586);
+    ctx.closePath();
+    strokeAndFill(ctx, '#7f1d1d', 14);
+    ctx.beginPath();
+    ctx.roundRect(198, 466, 244, 42, 12);
+    strokeAndFill(ctx, '#facc15', 10);
+
+    // 頭＋角＋金鉢巻
+    for (const [hx, dx] of [
+      [252, -30],
+      [388, 30],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(hx - 20, 152);
+      ctx.lineTo(hx + dx, 76);
+      ctx.lineTo(hx + 22, 146);
+      ctx.closePath();
+      strokeAndFill(ctx, '#facc15', 11);
+    }
+    ctx.beginPath();
+    ctx.arc(320, 232, 108, 0, Math.PI * 2);
+    strokeAndFill(ctx, '#e2e8f0', 14);
+    ctx.beginPath();
+    ctx.roundRect(212, 152, 216, 30, 12);
+    strokeAndFill(ctx, '#b91c1c', 9);
+
+    drawAnimeEye(ctx, 272, 232, 24, 22, '#ef4444', true);
+    drawAnimeEye(ctx, 368, 232, 24, 22, '#ef4444', true);
+    ctx.beginPath();
+    ctx.arc(320, 282, 30, 0.08 * Math.PI, 0.92 * Math.PI);
+    ctx.closePath();
+    strokeAndFill(ctx, '#450a0a', 8);
+
+    // 胸前の大きな赤金の血鼓＋両手
+    const drumG = ctx.createRadialGradient(320, 408, 12, 320, 412, 92);
+    drumG.addColorStop(0, '#fef08a');
+    drumG.addColorStop(0.55, '#dc2626');
+    drumG.addColorStop(1, '#7f1d1d');
+    ctx.beginPath();
+    ctx.arc(320, 412, 86, 0, Math.PI * 2);
+    ctx.fillStyle = drumG;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 12;
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(320, 412, 60, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (const hx of [222, 418]) {
+      ctx.beginPath();
+      ctx.arc(hx, 412, 34, 0, Math.PI * 2);
+      strokeAndFill(ctx, '#e2e8f0', 11);
+    }
+    drawSparkle(122, 240, 22, '#fde047');
+    drawSparkle(524, 152, 22, '#f87171');
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -1444,14 +1565,19 @@ function createSingleSpriteActor(
   let auraRing: THREE.Mesh | undefined;
   if (isBoss) {
     const [ac, actx] = makeCanvas(256, 256);
-    actx.strokeStyle = '#fde047';
+    actx.strokeStyle = '#ef4444';
     actx.lineWidth = 10;
     actx.beginPath();
     actx.arc(128, 128, 92, 0, Math.PI * 2);
     actx.stroke();
+    actx.strokeStyle = '#fde047';
+    actx.lineWidth = 5;
+    actx.beginPath();
+    actx.arc(128, 128, 78, 0, Math.PI * 2);
+    actx.stroke();
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      actx.fillStyle = i % 2 === 0 ? '#fde047' : '#f43f5e';
+      actx.fillStyle = i % 2 === 0 ? '#ef4444' : '#fde047';
       actx.beginPath();
       actx.moveTo(128 + Math.cos(a) * 90, 128 + Math.sin(a) * 90);
       actx.lineTo(128 + Math.cos(a - 0.14) * 124, 128 + Math.sin(a - 0.14) * 124);
@@ -1461,8 +1587,8 @@ function createSingleSpriteActor(
     }
     const auraTex = new THREE.CanvasTexture(ac);
     auraTex.colorSpace = THREE.SRGBColorSpace;
-    const auraMat = new THREE.MeshBasicMaterial({ map: auraTex, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-    auraRing = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), auraMat);
+    const auraMat = new THREE.MeshBasicMaterial({ map: auraTex, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+    auraRing = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), auraMat);
     auraRing.position.set(0, 2.05, -0.22);
     root.add(auraRing);
   }
@@ -1548,6 +1674,7 @@ export class TosenkyoPhysics {
   private activeBeams: BeamRing[] = [];
   private guideDots: THREE.Mesh[] = [];
   private trailDots: THREE.Mesh[] = [];
+  private trailMat: THREE.MeshBasicMaterial | null = null;
   private trailHistory: THREE.Vector3[] = [];
   private windLinesGroup: THREE.Group | null = null;
   private windLineItems: Array<{ line: THREE.Line; x: number; y: number; z: number; speedMult: number }> = [];
@@ -2117,6 +2244,51 @@ export class TosenkyoPhysics {
     this.addCameraShake(FX_CONFIG.shakeIntensity.low);
   }
 
+  triggerUltimateFx(element: UltimateElement, hitEnemy: boolean): void {
+    const palette: Record<UltimateElement, { sparks: number[]; ringA: number; ringB: number }> = {
+      water: { sparks: [0x38bdf8, 0x0284c7, 0x7dd3fc, 0xffffff], ringA: 0x38bdf8, ringB: 0xe0f2fe },
+      stone: { sparks: [0x22c55e, 0xfacc15, 0x15803d, 0xffffff], ringA: 0xfacc15, ringB: 0x4ade80 },
+      thunder: { sparks: [0xfacc15, 0xfef08a, 0x60a5fa, 0xffffff], ringA: 0xfef08a, ringB: 0x38bdf8 },
+      flame: { sparks: [0xef4444, 0xf97316, 0xfde047, 0xffffff], ringA: 0xf97316, ringB: 0xfde047 },
+    };
+    const pal = palette[element];
+    const orig = PHYSICS_CONFIG.throwOrigin;
+    const repPos = PHYSICS_CONFIG.enemyStage.repPos;
+    const hitPos = new THREE.Vector3(repPos.x, 1.9, repPos.z + 0.4);
+    const startPos =
+      hitEnemy && this.ogi
+        ? new THREE.Vector3(this.ogi.position.x, Math.max(0.6, this.ogi.position.y), this.ogi.position.z)
+        : new THREE.Vector3(orig.x, orig.y + 0.2, orig.z - 1.2);
+
+    this.addCameraShake(ULTIMATE_CONFIG.finisherShake);
+    this.spawnBurst(hitEnemy ? hitPos : startPos, ULTIMATE_CONFIG.finisherSparkCount, pal.sparks, hitEnemy ? 9.2 : 6.4);
+
+    if (this.scene) {
+      for (const [idx, color, radius] of [
+        [0, pal.ringA, 0.72],
+        [1, pal.ringB, 1.05],
+      ] as const) {
+        const ringGeo = new THREE.TorusGeometry(radius, 0.11, 10, 28);
+        const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.96 });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.copy(startPos);
+        this.scene.add(ring);
+        this.activeBeams.push({
+          mesh: ring,
+          startPos,
+          endPos: hitPos,
+          elapsedMs: -idx * 70,
+          durationMs: FX_CONFIG.beamDurationMs + 160,
+        });
+      }
+    }
+
+    if (hitEnemy) {
+      this.enemyHitFlashTimer = Math.max(this.enemyHitFlashTimer, 0.36);
+      this.enemyRecoilTimer = Math.max(this.enemyRecoilTimer, 0.48);
+    }
+  }
+
   attachCanvas(canvas: HTMLCanvasElement): void {
     this.detachCanvas();
 
@@ -2131,8 +2303,8 @@ export class TosenkyoPhysics {
     renderer.toneMapping = THREE.NoToneMapping;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.Fog(0x7dd3fc, 22, 48);
+    scene.background = new THREE.Color(0x1b1e3b);
+    scene.fog = new THREE.Fog(0x1b1e3b, 22, 48);
 
     const camCfg = PHYSICS_CONFIG.camera;
     const camera = new THREE.PerspectiveCamera(camCfg.fov, initW / initH, camCfg.near, camCfg.far);
@@ -2154,14 +2326,14 @@ export class TosenkyoPhysics {
       this.resizeObserver.observe(parent);
     }
 
-    // 明るくパキッとしたトゥーン昼間ライティング
+    // 満月と藤の夜戦ライティング（キャラ・扇の発色を保つ高彩度トゥーン）
     const toonMap = createToonGradientMap();
     this.disposables.push(toonMap);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x93c5fd, 1.38);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x312e81, 1.32);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.25);
+    const key = new THREE.DirectionalLight(0xfef9c3, 1.2);
     key.position.set(4.8, 12.0, 7.2);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -2197,9 +2369,9 @@ export class TosenkyoPhysics {
     scene.add(magicMesh);
     this.disposables.push(magicGeo, magicMat);
 
-    // 投擲ラインの目印（シアン発光）
+    // 投擲ラインの目印（藤紫発光）
     const lineGeo = new THREE.BoxGeometry(6.8, 0.02, 0.16);
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
     const throwLine = new THREE.Mesh(lineGeo, lineMat);
     throwLine.position.set(0, 0.01, PHYSICS_CONFIG.throwOrigin.z);
     scene.add(throwLine);
@@ -2246,9 +2418,9 @@ export class TosenkyoPhysics {
       this.ogiMeshes[id] = mesh;
     }
 
-    // 敵代表専用の扇メッシュ（鮮やかロイヤルパープル×金星雲）
+    // 敵代表専用の扇メッシュ（血鬼術・深紅黒三日月）
     const eCfg = PHYSICS_CONFIG.enemyThrow;
-    const enemyTex = createFanPaperTexture('gold_leaf', eCfg.fanColor, eCfg.fanAccentColor);
+    const enemyTex = createFanPaperTexture('gold_leaf', eCfg.fanColor, eCfg.fanAccentColor, true);
     this.disposables.push(enemyTex);
     const enemyFanMesh = createFoldingFanMesh(enemyTex, eCfg.fanAccentColor, true, toonMap);
     enemyFanMesh.visible = false;
@@ -2295,6 +2467,7 @@ export class TosenkyoPhysics {
     this.trailDots = [];
     const trailGeo = new THREE.SphereGeometry(0.055, 8, 8);
     const trailMat = new THREE.MeshBasicMaterial({ color: 0xfff8e1, transparent: true, opacity: 0.45 });
+    this.trailMat = trailMat;
     this.disposables.push(trailGeo, trailMat);
     for (let i = 0; i < vis.trailPointCount; i++) {
       const dot = new THREE.Mesh(trailGeo, trailMat);
@@ -2333,7 +2506,7 @@ export class TosenkyoPhysics {
     this.disposables.push(wallTex);
 
     const wallMat = new THREE.MeshBasicMaterial({ map: wallTex });
-    const pillarMat = new THREE.MeshToonMaterial({ color: 0xe2e8f0, gradientMap: toonMap });
+    const pillarMat = new THREE.MeshToonMaterial({ color: 0x7f1d1d, gradientMap: toonMap });
     this.disposables.push(wallMat, pillarMat);
 
     const wallGeo = new THREE.PlaneGeometry(vis.sideWallDepth, vis.sideWallHeight + 1.2);
@@ -2409,6 +2582,7 @@ export class TosenkyoPhysics {
     this.fanPaperTextures = {};
     this.guideDots = [];
     this.trailDots = [];
+    this.trailMat = null;
     this.windLinesGroup = null;
     this.windLineItems = [];
   }
@@ -2528,7 +2702,26 @@ export class TosenkyoPhysics {
     }
   }
 
-  private updateTrailDots(show: boolean): void {
+  private updateTrailDots(show: boolean, ultimateElement?: UltimateElement | null): void {
+    const scaleBoost = ultimateElement ? 1.65 : 1;
+    if (this.trailMat) {
+      if (ultimateElement === 'water') {
+        this.trailMat.color.setHex(0x38bdf8);
+        this.trailMat.opacity = 0.85;
+      } else if (ultimateElement === 'stone') {
+        this.trailMat.color.setHex(0x4ade80);
+        this.trailMat.opacity = 0.85;
+      } else if (ultimateElement === 'thunder') {
+        this.trailMat.color.setHex(0xfef08a);
+        this.trailMat.opacity = 0.9;
+      } else if (ultimateElement === 'flame') {
+        this.trailMat.color.setHex(0xf97316);
+        this.trailMat.opacity = 0.88;
+      } else {
+        this.trailMat.color.setHex(0xfff8e1);
+        this.trailMat.opacity = 0.45;
+      }
+    }
     for (let i = 0; i < this.trailDots.length; i++) {
       const dot = this.trailDots[i];
       if (!show || i >= this.trailHistory.length) {
@@ -2536,7 +2729,7 @@ export class TosenkyoPhysics {
       } else {
         dot.visible = true;
         dot.position.copy(this.trailHistory[i]);
-        dot.scale.setScalar(0.5 + (i / this.trailHistory.length) * 0.7);
+        dot.scale.setScalar((0.5 + (i / this.trailHistory.length) * 0.7) * scaleBoost);
       }
     }
   }
@@ -2713,7 +2906,10 @@ export class TosenkyoPhysics {
       state.fanId,
     );
     this.updateAimGuide(state.showAimArrow, state.aim, state.fanId);
-    this.updateTrailDots(state.isSimulating || state.isResultPhase || state.isEnemyThrowing || state.isEnemyResult);
+    this.updateTrailDots(
+      state.isSimulating || state.isResultPhase || state.isEnemyThrowing || state.isEnemyResult,
+      state.isEnemyThrowing || state.isEnemyResult ? null : state.ultimateElement,
+    );
     this.updateWindLines(state.effectiveWind, state.calmWindActive);
     this.updateEnemiesAndFx(dtSec, state);
 

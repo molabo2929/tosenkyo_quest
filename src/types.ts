@@ -4,6 +4,8 @@ export type FanPatternStyle = 'seigaiha' | 'gold_leaf' | 'wakakusa' | 'urushi';
 
 export type SkillType = 'calm_wind_bonus' | 'defense' | 'heal' | 'damage_buff';
 
+export type UltimateElement = 'water' | 'stone' | 'thunder' | 'flame';
+
 export type YakuTier = 'miss' | 'low' | 'mid' | 'high' | 'super';
 
 export type LoftPreset = 'low' | 'mid' | 'high';
@@ -19,6 +21,21 @@ export interface FanSkillConfig {
   cooldownTurns: number;
   initialCooldown: number;
   value: number;
+}
+
+export interface FanUltimateConfig {
+  name: string;
+  subtitle: string;
+  desc: string;
+  element: UltimateElement;
+  primaryColor: string;
+  accentColor: string;
+  damageMultiplier: number;
+  instantDamage: number;
+  followupDamage: number;
+  healAmount: number;
+  defenseReduction: number;
+  forceCalmWind: boolean;
 }
 
 export interface FanConfig {
@@ -42,6 +59,7 @@ export interface FanConfig {
   initialSpinY: number;
   initialPitchBiasDeg: number;
   skill: FanSkillConfig;
+  ultimate: FanUltimateConfig;
 }
 
 export interface WindVec {
@@ -186,16 +204,21 @@ export interface ActiveBuffs {
   throwDamageMultiplier: number;
   calmWindActive: boolean;
   flatHitBonus: number;
+  ultimateActive: boolean;
+  ultimateName: string;
+  ultimateElement: UltimateElement | null;
+  ultimateFollowupDamage: number;
 }
 
 export interface BattleFxEvent {
   id: number;
-  kind: 'yaku_hit' | 'yaku_miss' | 'enemy_hit' | 'skill' | 'ko';
+  kind: 'yaku_hit' | 'yaku_miss' | 'enemy_hit' | 'skill' | 'ultimate' | 'ko';
   title: string;
   subText: string;
   basisText?: string;
   amount?: number;
   tier?: YakuTier;
+  element?: UltimateElement;
   accentColor?: string;
   isGuarded?: boolean;
 }
@@ -209,6 +232,8 @@ export interface GameState {
   playerMaxHp: number;
   enemyHp: number;
   enemyMaxHp: number;
+  ultimateGauge: number;
+  ultimateMaxGauge: number;
   deck: [DeckSlotState, DeckSlotState, DeckSlotState];
   currentDeckIndex: number;
   skillUsedThisTurn: boolean;

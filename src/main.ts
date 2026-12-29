@@ -1,5 +1,5 @@
 import './style.css';
-import { BATTLES, FAN_IDS, FANS, FX_CONFIG, PHYSICS_CONFIG } from './config';
+import { BATTLES, FAN_IDS, FANS, FX_CONFIG, PHYSICS_CONFIG, ULTIMATE_CONFIG } from './config';
 import { GameController } from './game';
 import type { BattleFxEvent, FanId, GameState, LoftPreset, WindVec } from './types';
 
@@ -19,6 +19,7 @@ let lastFxId = 0;
 let fxTimer: number | null = null;
 let dmgTimer: number | null = null;
 let skillTimer: number | null = null;
+let ultTimer: number | null = null;
 let lastPlayerHp = -1;
 let lastEnemyHp = -1;
 
@@ -102,6 +103,10 @@ function renderLoadout(): void {
           <strong>${escapeHtml(f.skill.name)}</strong>
           <span>${escapeHtml(f.skill.desc)}</span>
         </div>
+        <div class="lo-fan-ult">
+          <span class="lo-ult-tag">奥義</span>
+          <strong>${escapeHtml(f.ultimate.name)}</strong>
+        </div>
       </button>
     `;
   }).join('');
@@ -109,8 +114,8 @@ function renderLoadout(): void {
   rootEl.innerHTML = `
     <div class="phone-frame loadout-frame">
       <div class="lo-header">
-        <div class="lo-badge">FANTASY BATTLE・重複編成OK</div>
-        <h1 class="lo-title">TOSENKYO QUEST</h1>
+        <div class="lo-badge">コラボイベント風プロトタイプ・重複OK</div>
+        <h1 class="lo-title">鬼狩り投扇興クエスト</h1>
       </div>
 
       <div class="lo-deck-box">
@@ -187,6 +192,14 @@ function buildBattleShell(): void {
           <div id="skill-cutin-title" class="skill-cutin-title"></div>
           <div id="skill-cutin-sub" class="skill-cutin-sub"></div>
         </div>
+        <div id="ultimate-cutin" class="ultimate-cutin hidden">
+          <div class="ult-speedlines"></div>
+          <div class="ult-band">
+            <div id="ult-cutin-kicker" class="ult-cutin-kicker"></div>
+            <div id="ult-cutin-title" class="ult-cutin-title"></div>
+            <div id="ult-cutin-desc" class="ult-cutin-desc"></div>
+          </div>
+        </div>
 
         <!-- ステージ下部クイックコントロール -->
         <div class="stage-bottom">
@@ -212,6 +225,7 @@ function buildBattleShell(): void {
           </div>
           <strong id="player-hp-num" class="player-hp-num"></strong>
         </div>
+        <div id="ultimate-row" class="ultimate-row"></div>
         <div id="player-buffs" class="player-buffs"></div>
         <div id="deck-dock" class="deck-dock"></div>
       </div>
@@ -394,6 +408,30 @@ function triggerUiFx(ev: BattleFxEvent): void {
       if (dmgTimer !== null) window.clearTimeout(dmgTimer);
       dmgTimer = window.setTimeout(() => floating.classList.add('hidden'), FX_CONFIG.floatingDmgMs);
     }
+  } else if (ev.kind === 'ultimate') {
+    const ultCutin = document.getElementById('ultimate-cutin');
+    if (ultCutin) {
+      ultCutin.className = `ultimate-cutin el-${ev.element ?? 'flame'}`;
+      const kEl = document.getElementById('ult-cutin-kicker');
+      const tEl = document.getElementById('ult-cutin-title');
+      const dEl = document.getElementById('ult-cutin-desc');
+      if (kEl) kEl.textContent = ev.subText;
+      if (tEl) tEl.textContent = ev.title;
+      if (dEl) dEl.textContent = ev.basisText ?? '';
+      if (ultTimer !== null) window.clearTimeout(ultTimer);
+      ultTimer = window.setTimeout(() => ultCutin.classList.add('hidden'), ULTIMATE_CONFIG.cutInDurationMs);
+    }
+    if (frame) {
+      frame.classList.remove('fx-shake');
+      void frame.offsetWidth;
+      frame.classList.add('fx-shake');
+    }
+    if (floating && ev.amount && ev.amount > 0 && (ev.element === 'stone' || ev.element === 'thunder')) {
+      floating.className = 'floating-dmg pos-enemy tier-super';
+      floating.textContent = `${ev.amount}!`;
+      if (dmgTimer !== null) window.clearTimeout(dmgTimer);
+      dmgTimer = window.setTimeout(() => floating.classList.add('hidden'), FX_CONFIG.floatingDmgMs);
+    }
   }
 }
 
@@ -500,10 +538,29 @@ function updateBattleDOM(state: GameState): void {
   const throwBtn = document.getElementById('quick-throw-btn') as HTMLButtonElement | null;
   if (throwBtn) throwBtn.disabled = !isAiming;
 
-  // 味方HP・バフ
+  // 味方HP・呼吸ゲージ（必殺技）・バフ
   setText('player-hp-num', `${state.playerHp}/${state.playerMaxHp}`);
   updateHpBar('player-hp-fill', 'player-hp-trail', state.playerHp, state.playerMaxHp, lastPlayerHp);
   lastPlayerHp = state.playerHp;
+
+  const ultRow = document.getElementById('ultimate-row');
+  if (ultRow) {
+    const curFan = FANS[controller.getCurrentDeckSlot().fanId];
+    const ultPct = pct(state.ultimateGauge, state.ultimateMaxGauge);
+    if (state.buffs.ultimateActive) {
+      ultRow.innerHTML = `<div class="ult-active-pill">🔥 奥義発動中：${escapeHtml(state.buffs.ultimateName)}（投擲！）</div>`;
+    } else if (controller.canActivateUltimate()) {
+      ultRow.innerHTML = `<button type="button" class="ult-fire-btn" data-action="use-ultimate">🔥 奥義発動！ ${escapeHtml(curFan.ultimate.name)}</button>`;
+    } else {
+      ultRow.innerHTML = `
+        <div class="ult-gauge-wrap">
+          <span class="ult-gauge-label">呼吸 ${ultPct}%</span>
+          <div class="ult-bar-outer"><div class="ult-bar-fill ${ultPct >= 100 ? 'full' : ''}" style="width:${ultPct}%"></div></div>
+          <span class="ult-next-name">奥義: ${escapeHtml(curFan.ultimate.name)}</span>
+        </div>
+      `;
+    }
+  }
 
   const buffsEl = document.getElementById('player-buffs');
   if (buffsEl) {
@@ -646,6 +703,9 @@ rootEl.addEventListener('click', (e) => {
       if (!Number.isNaN(slot)) controller.activateSkill(slot);
       break;
     }
+    case 'use-ultimate':
+      controller.activateUltimate();
+      break;
   }
 });
 
@@ -675,6 +735,7 @@ function renderLoop(nowMs: number): void {
       isEnemyResult: s.phase === 'ENEMY_RESULT',
       enemyWindupProgress: s.enemyWindupProgress,
       cameraMode: s.cameraMode,
+      ultimateElement: s.buffs.ultimateElement,
     });
     if (s.phase === 'ENEMY_WINDUP') {
       const f = document.getElementById('enemy-windup-fill');
@@ -692,5 +753,6 @@ window.addEventListener('beforeunload', () => {
   if (fxTimer !== null) window.clearTimeout(fxTimer);
   if (dmgTimer !== null) window.clearTimeout(dmgTimer);
   if (skillTimer !== null) window.clearTimeout(skillTimer);
+  if (ultTimer !== null) window.clearTimeout(ultTimer);
   controller.destroy();
 });

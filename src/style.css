@@ -10,7 +10,7 @@ body {
   height: 100%;
   overflow: hidden;
   font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
-  background: radial-gradient(circle at top, #1e3a8a 0%, #0f172a 75%);
+  background: radial-gradient(circle at top, #312e81 0%, #0b0e24 72%);
   color: #ffffff;
 }
 
@@ -31,8 +31,8 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #141a2e;
-  box-shadow: 0 0 0 3px #facc15, 0 20px 50px rgba(0, 0, 0, 0.72);
+  background: #141129;
+  box-shadow: 0 0 0 3px #c084fc, 0 0 0 5px #facc15, 0 20px 50px rgba(0, 0, 0, 0.78);
 }
 
 button {
@@ -60,11 +60,11 @@ button:disabled {
   box-shadow: 0 1px 0 #ffffff inset, 0 2px 3px rgba(0, 0, 0, 0.35);
 }
 
-/* --- 編成画面（ポップな2Dスマホゲーム調） --- */
+/* --- 編成画面（月夜・藤・鬼狩りコラボ調） --- */
 .loadout-frame {
-  background: linear-gradient(180deg, #38bdf8 0%, #1d4ed8 48%, #1e1b4b 100%);
-  padding: 14px 12px 16px;
-  gap: 10px;
+  background: linear-gradient(180deg, #1e1b4b 0%, #4c1d95 45%, #7f1d1d 100%);
+  padding: 12px 11px 14px;
+  gap: 8px;
 }
 
 .lo-header {
@@ -75,22 +75,22 @@ button:disabled {
   display: inline-block;
   padding: 3px 12px;
   border-radius: 99px;
-  background: #fde047;
-  border: 2px solid #1e1b2e;
-  color: #1e1b2e;
-  font-size: 11px;
+  background: linear-gradient(90deg, #fde047 0%, #f59e0b 100%);
+  border: 2px solid #1a1122;
+  color: #1a1122;
+  font-size: 10.5px;
   font-weight: 900;
-  box-shadow: 0 2px 0 #1e1b2e;
+  box-shadow: 0 2px 0 #1a1122;
 }
 
 .lo-title {
-  margin: 8px 0 2px;
-  font-size: 29px;
+  margin: 6px 0 1px;
+  font-size: 25px;
   font-weight: 900;
   letter-spacing: 0.08em;
   color: #ffffff;
-  -webkit-text-stroke: 2px #1e1b4b;
-  text-shadow: 0 4px 0 #1e1b4b, 0 6px 16px rgba(0, 0, 0, 0.45);
+  -webkit-text-stroke: 2px #1a1122;
+  text-shadow: 0 4px 0 #450a0a, 0 6px 18px rgba(232, 121, 249, 0.55);
 }
 
 .lo-section-label {
@@ -163,16 +163,16 @@ button:disabled {
 }
 
 .lo-fan-card {
-  border: 3px solid #1e1b2e;
+  border: 3px solid #1a1122;
   border-radius: 12px;
-  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
-  color: #0f172a;
-  padding: 9px 8px;
+  background: linear-gradient(180deg, #f8fafc 0%, #ede9fe 100%);
+  color: #1a1122;
+  padding: 8px 7px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   text-align: left;
-  box-shadow: 0 3px 0 #0f172a;
+  box-shadow: 0 3px 0 #0f0b1e;
 }
 
 .lo-fan-card.equipped {
@@ -209,13 +209,37 @@ button:disabled {
 .lo-ct {
   display: inline-block;
   align-self: flex-start;
-  background: #10b981;
+  background: #7e22ce;
   color: #ffffff;
-  border: 1.5px solid #064e3b;
+  border: 1.5px solid #1a1122;
   font-size: 9px;
   font-weight: 900;
   padding: 0 6px;
   border-radius: 99px;
+}
+
+.lo-fan-ult {
+  margin-top: 2px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #450a0a 0%, #7f1d1d 100%);
+  border: 1.5px solid #facc15;
+  color: #fef08a;
+  font-size: 9px;
+  line-height: 1.25;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lo-ult-tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #facc15;
+  color: #450a0a;
+  font-weight: 900;
+  font-size: 8px;
 }
 
 .lo-footer {
@@ -282,7 +306,7 @@ button:disabled {
   min-height: 0;
   width: 100%;
   overflow: hidden;
-  background: #7dd3fc;
+  background: #1b1e3b;
 }
 
 #board-canvas {
@@ -328,15 +352,15 @@ button:disabled {
   font-weight: 900;
   padding: 2px 9px;
   border-radius: 99px;
-  border: 2px solid #1e1b2e;
-  background: #fde047;
-  color: #1e1b2e;
-  box-shadow: 0 2px 0 #1e1b2e;
+  border: 2px solid #1a1122;
+  background: #facc15;
+  color: #1a1122;
+  box-shadow: 0 2px 0 #1a1122;
 }
 
 .wind-pill {
-  background: #38bdf8;
-  color: #0f172a;
+  background: #c084fc;
+  color: #1a1122;
 }
 
 .wind-pill.calm {
@@ -471,15 +495,15 @@ button:disabled {
   min-width: 196px;
   padding: 5px 14px;
   border-radius: 99px;
-  background: #7c3aed;
-  border: 2.5px solid #1e1b2e;
+  background: #991b1b;
+  border: 2.5px solid #fde047;
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 900;
   text-align: center;
   pointer-events: none;
   z-index: 8;
-  box-shadow: 0 3px 0 #1e1b2e;
+  box-shadow: 0 3px 0 #1a1122;
 }
 
 .enemy-windup-bar {
@@ -786,6 +810,141 @@ button:disabled {
   }
 }
 
+/* 奥義（必殺技）全画面アニメカットイン */
+.ultimate-cutin {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 22;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, var(--ult-bg, rgba(15, 23, 42, 0.78)) 82%);
+  animation: ult-backdrop-flash 0.95s ease-out forwards;
+}
+
+.ultimate-cutin.el-water {
+  --ult-c1: #0284c7;
+  --ult-c2: #38bdf8;
+  --ult-stroke: #0c4a6e;
+  --ult-bg: rgba(12, 74, 110, 0.76);
+}
+
+.ultimate-cutin.el-stone {
+  --ult-c1: #15803d;
+  --ult-c2: #facc15;
+  --ult-stroke: #052e16;
+  --ult-bg: rgba(20, 83, 45, 0.76);
+}
+
+.ultimate-cutin.el-thunder {
+  --ult-c1: #d97706;
+  --ult-c2: #fef08a;
+  --ult-stroke: #451a03;
+  --ult-bg: rgba(120, 53, 15, 0.76);
+}
+
+.ultimate-cutin.el-flame {
+  --ult-c1: #b91c1c;
+  --ult-c2: #fb923c;
+  --ult-stroke: #450a0a;
+  --ult-bg: rgba(127, 29, 29, 0.78);
+}
+
+.ult-speedlines {
+  position: absolute;
+  width: 680px;
+  height: 680px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    rgba(255, 255, 255, 0.42) 0deg 4deg,
+    var(--ult-c2, #fde047) 4deg 7deg,
+    transparent 7deg 18deg
+  );
+  mask-image: radial-gradient(circle, transparent 14%, rgba(0, 0, 0, 1) 52%);
+  animation: rays-spin 2.2s linear infinite;
+}
+
+.ult-band {
+  position: relative;
+  width: 132%;
+  padding: 18px 24px;
+  transform: rotate(-7deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--ult-c1, #dc2626) 14%,
+    #1a1122 50%,
+    var(--ult-c1, #dc2626) 86%,
+    transparent 100%
+  );
+  border-top: 5px solid #fde047;
+  border-bottom: 5px solid #fde047;
+  box-shadow: 0 0 34px var(--ult-c2, #fde047), 0 10px 30px rgba(0, 0, 0, 0.65);
+  text-align: center;
+  animation: ult-band-slam 0.95s cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+
+.ult-cutin-kicker {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  color: #fde047;
+  text-shadow: 0 2px 0 #1a1122;
+}
+
+.ult-cutin-title {
+  margin: 4px 0 4px;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  -webkit-text-stroke: 2.5px var(--ult-stroke, #1a1122);
+  text-shadow: 0 5px 0 var(--ult-stroke, #1a1122), 0 0 20px var(--ult-c2, #fde047);
+}
+
+.ult-cutin-desc {
+  font-size: 12px;
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 1.5px 0 #1a1122;
+}
+
+@keyframes ult-backdrop-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ult-band-slam {
+  0% {
+    opacity: 0;
+    transform: translateX(-55%) rotate(-7deg) scale(1.22);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(0) rotate(-7deg) scale(1.0);
+  }
+  78% {
+    opacity: 1;
+    transform: translateX(0) rotate(-7deg) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(52%) rotate(-7deg) scale(0.95);
+  }
+}
+
 /* ステージ下部クイックバー */
 .stage-bottom {
   position: absolute;
@@ -865,15 +1024,108 @@ button:disabled {
   opacity: 0.4;
 }
 
-/* 下部3本パーティドック（鮮やかなネイビー＋色別カード） */
+/* 下部3本パーティドック（紫夜×金縁×呼吸ゲージ） */
 .party-dock {
   flex-shrink: 0;
-  padding: 8px 9px 10px;
-  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  padding: 6px 8px 8px;
+  background: linear-gradient(180deg, #2a1e47 0%, #110e24 100%);
   border-top: 3px solid #facc15;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
+}
+
+.ultimate-row {
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+}
+
+.ult-gauge-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(15, 11, 30, 0.85);
+  border: 1.5px solid #a855f7;
+}
+
+.ult-gauge-label {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fde047;
+  white-space: nowrap;
+}
+
+.ult-bar-outer {
+  flex: 1;
+  height: 8px;
+  border-radius: 99px;
+  background: #1e1b2e;
+  border: 1.5px solid #581c87;
+  overflow: hidden;
+}
+
+.ult-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%);
+  transition: width 0.25s ease-out;
+}
+
+.ult-bar-fill.full {
+  background: linear-gradient(90deg, #ef4444 0%, #facc15 50%, #ffffff 100%);
+}
+
+.ult-next-name {
+  font-size: 9px;
+  font-weight: 800;
+  color: #e9d5ff;
+  white-space: nowrap;
+  max-width: 138px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ult-fire-btn {
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 99px;
+  border: 2.5px solid #fef08a;
+  background: linear-gradient(90deg, #dc2626 0%, #f97316 50%, #eab308 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 0 #450a0a;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.9), 0 2px 0 #1a1122;
+  animation: ult-btn-pulse 0.8s ease-in-out infinite;
+}
+
+.ult-active-pill {
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 2px solid #fde047;
+  background: linear-gradient(90deg, #7f1d1d 0%, #b91c1c 50%, #7f1d1d 100%);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.8);
+}
+
+@keyframes ult-btn-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.72), 0 2px 0 #1a1122;
+  }
+  50% {
+    transform: scale(1.02);
+    box-shadow: 0 0 26px rgba(254, 240, 138, 1), 0 2px 0 #1a1122;
+  }
 }
 
 .player-hp-row {
@@ -1043,27 +1295,28 @@ button:disabled {
 .end-card {
   width: 100%;
   max-width: 340px;
-  background: linear-gradient(180deg, #ffffff 0%, #e0f2fe 100%);
+  background: linear-gradient(180deg, #2e1065 0%, #141129 100%);
   border: 4px solid #facc15;
   border-radius: 18px;
   padding: 20px 18px;
-  color: #0f172a;
+  color: #f8fafc;
   text-align: center;
-  box-shadow: 0 0 0 3px #1e1b2e, 0 14px 36px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 3px #1a1122, 0 14px 36px rgba(0, 0, 0, 0.75);
 }
 
 .end-kicker {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.16em;
-  color: #ea580c;
+  color: #fde047;
 }
 
 .end-card h2 {
   margin: 4px 0 8px;
   font-size: 32px;
   font-weight: 900;
-  color: #1e293b;
+  color: #ffffff;
+  text-shadow: 0 3px 0 #7f1d1d;
 }
 
 .end-card p {

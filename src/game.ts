@@ -1,4 +1,13 @@
-import { BATTLES, DEFAULT_DECK, DURATIONS_MS, FANS, FX_CONFIG, PHYSICS_CONFIG, PLAYER_CONFIG } from './config';
+import {
+  BATTLES,
+  DEFAULT_DECK,
+  DURATIONS_MS,
+  FANS,
+  FX_CONFIG,
+  PHYSICS_CONFIG,
+  PLAYER_CONFIG,
+  ULTIMATE_CONFIG,
+} from './config';
 import { TosenkyoPhysics } from './physics';
 import type {
   ActiveBuffs,
@@ -43,6 +52,10 @@ function createEmptyBuffs(): ActiveBuffs {
     throwDamageMultiplier: 1,
     calmWindActive: false,
     flatHitBonus: 0,
+    ultimateActive: false,
+    ultimateName: '',
+    ultimateElement: null,
+    ultimateFollowupDamage: 0,
   };
 }
 
@@ -84,6 +97,8 @@ export class GameController {
       playerMaxHp: PLAYER_CONFIG.maxHp,
       enemyHp: firstBattle.representative.maxHp,
       enemyMaxHp: firstBattle.representative.maxHp,
+      ultimateGauge: 0,
+      ultimateMaxGauge: ULTIMATE_CONFIG.maxGauge,
       deck: createInitialDeck(this.selectedLoadout),
       currentDeckIndex: 0,
       skillUsedThisTurn: false,
@@ -147,6 +162,13 @@ export class GameController {
     if (slotIndex !== this.state.currentDeckIndex) return false;
     if (this.state.skillUsedThisTurn) return false;
     return this.state.deck[slotIndex].remainingCooldown === 0;
+  }
+
+  canActivateUltimate(): boolean {
+    if (this.state.screen !== 'BATTLE') return false;
+    if (this.state.phase !== 'PLAYER_AIM') return false;
+    if (this.state.buffs.ultimateActive) return false;
+    return this.state.ultimateGauge >= this.state.ultimateMaxGauge;
   }
 
   private clearTimer(): void {
@@ -347,6 +369,78 @@ export class GameController {
     return true;
   }
 
+  activateUltimate(): boolean {
+    if (!this.canActivateUltimate()) return false;
+
+    const slot = this.getCurrentDeckSlot();
+    const fan = FANS[slot.fanId];
+    const ult = fan.ultimate;
+
+    this.state.ultimateGauge = 0;
+    this.state.buffs.ultimateActive = true;
+    this.state.buffs.ultimateName = ult.name;
+    this.state.buffs.ultimateElement = ult.element;
+    this.state.buffs.ultimateFollowupDamage += ult.followupDamage;
+
+    if (ult.forceCalmWind) {
+      this.state.buffs.calmWindActive = true;
+      this.state.effectiveWind = { x: 0, z: 0 };
+    }
+    if (ult.healAmount > 0) {
+      this.state.playerHp = Math.min(this.state.playerMaxHp, this.state.playerHp + ult.healAmount);
+    }
+    if (ult.defenseReduction > 0) {
+      this.state.buffs.defenseReduction = Math.max(this.state.buffs.defenseReduction, ult.defenseReduction);
+    }
+    if (ult.damageMultiplier > 1) {
+      this.state.buffs.throwDamageMultiplier *= ult.damageMultiplier;
+    }
+    if (ult.instantDamage > 0) {
+      this.state.enemyHp = Math.max(0, this.state.enemyHp - ult.instantDamage);
+    }
+
+    this.pushLog(`[奥義] ${fan.name}「${ult.name}」：${ult.desc}`);
+    this.nextFxEvent({
+      kind: 'ultimate',
+      title: ult.name,
+      subText: ult.subtitle,
+      basisText: ult.desc,
+      element: ult.element,
+      amount: ult.instantDamage || ult.healAmount || undefined,
+      accentColor: ult.primaryColor,
+    });
+    this.physics.triggerUltimateFx(ult.element, ult.instantDamage > 0);
+
+    // 先制ダメージで代表を撃破した場合は投擲フェーズをスキップして安全に遷移
+    if (this.state.enemyHp <= 0) {
+      for (let i = 0; i < this.state.deck.length; i++) {
+        if (i !== this.state.usedSlotIndexThisTurn && this.state.deck[i].remainingCooldown > 0) {
+          this.state.deck[i].remainingCooldown -= 1;
+        }
+      }
+      this.state.currentDeckIndex = (this.state.currentDeckIndex + 1) % DECK_SIZE;
+      this.state.buffs.ultimateActive = false;
+      this.state.buffs.ultimateElement = null;
+      this.state.buffs.ultimateName = '';
+      this.state.buffs.ultimateFollowupDamage = 0;
+      this.state.buffs.throwDamageMultiplier = 1;
+      this.state.buffs.calmWindActive = false;
+      this.state.buffs.flatHitBonus = 0;
+      this.state.phase = 'PLAYER_RESULT';
+      this.state.statusBanner = `${ult.name} → 撃破！`;
+      this.physics.triggerEnemyHit('super', true);
+      this.emit();
+
+      const holdMs = Math.max(DURATIONS_MS.playerResultHoldMs, ULTIMATE_CONFIG.cutInDurationMs + 350);
+      this.schedule(Math.round(holdMs / this.state.simSpeed), () => this.afterPlayerResult());
+      return true;
+    }
+
+    this.state.statusBanner = `奥義発動中：${ult.name}（投擲！）`;
+    this.emit();
+    return true;
+  }
+
   throwFan(): boolean {
     if (this.state.screen !== 'BATTLE' || this.state.phase !== 'PLAYER_AIM') return false;
 
@@ -382,14 +476,20 @@ export class GameController {
   private onPlayerSettled(yaku: YakuEvaluation): void {
     const slotIndex = this.state.currentDeckIndex;
     const fanId = this.state.deck[slotIndex].fanId;
+    const wasUlt = this.state.buffs.ultimateActive;
+    const ultElem = this.state.buffs.ultimateElement;
+    const ultName = this.state.buffs.ultimateName;
+    const followup = this.state.buffs.ultimateFollowupDamage;
     const rawScore = yaku.baseScore;
     const flatBonus = rawScore > 0 ? this.state.buffs.flatHitBonus : 0;
     const dmgMult = PLAYER_CONFIG.damageMultiplier * this.state.buffs.throwDamageMultiplier;
-    const finalDamage = Math.round((rawScore + flatBonus) * dmgMult);
+    const finalDamage = Math.round((rawScore + flatBonus) * dmgMult) + followup;
 
     const skillParts: string[] = [];
-    if (this.state.buffs.calmWindActive) skillParts.push(`無風+${flatBonus}`);
+    if (wasUlt && ultName) skillParts.push(`奥義`);
+    if (this.state.buffs.calmWindActive) skillParts.push(flatBonus > 0 ? `無風+${flatBonus}` : '無風');
     if (this.state.buffs.throwDamageMultiplier > 1) skillParts.push(`×${this.state.buffs.throwDamageMultiplier.toFixed(1)}`);
+    if (followup > 0) skillParts.push(`追撃+${followup}`);
 
     const result: PlayerTurnResult = {
       turnNumber: this.state.turnNumber,
@@ -406,8 +506,14 @@ export class GameController {
     this.state.enemyHp = Math.max(0, this.state.enemyHp - finalDamage);
     this.state.lastPlayerResult = result;
     this.pushLog(
-      `T${this.state.turnNumber} 自(${FANS[fanId].shortLabel}): ${yaku.yakuName} ${rawScore}点 → 代表へ${finalDamage}dmg`,
+      `T${this.state.turnNumber} 自(${FANS[fanId].shortLabel}): ${yaku.yakuName} ${rawScore}点 → 代表へ${finalDamage}dmg${wasUlt ? `（${ultName}）` : ''}`,
     );
+
+    if (!wasUlt) {
+      const gained =
+        ULTIMATE_CONFIG.chargePerThrow + Math.round(rawScore * ULTIMATE_CONFIG.chargePerScorePoint);
+      this.state.ultimateGauge = Math.min(this.state.ultimateMaxGauge, this.state.ultimateGauge + gained);
+    }
 
     // 使用したスロット以外のクールダウンを1減少させ、次の扇へ進める
     for (let i = 0; i < this.state.deck.length; i++) {
@@ -419,6 +525,10 @@ export class GameController {
     this.state.buffs.throwDamageMultiplier = 1;
     this.state.buffs.calmWindActive = false;
     this.state.buffs.flatHitBonus = 0;
+    this.state.buffs.ultimateActive = false;
+    this.state.buffs.ultimateElement = null;
+    this.state.buffs.ultimateName = '';
+    this.state.buffs.ultimateFollowupDamage = 0;
 
     const isKo = this.state.enemyHp <= 0;
     const tier = getYakuTier(rawScore);
@@ -435,9 +545,12 @@ export class GameController {
           : '当たらず… 次を狙おう',
       basisText: yaku.basisText,
       amount: finalDamage,
-      tier,
+      tier: wasUlt && tier === 'miss' ? 'mid' : wasUlt ? 'super' : tier,
     });
-    if (finalDamage > 0) {
+    if (wasUlt && ultElem) {
+      this.physics.triggerUltimateFx(ultElem, true);
+      if (isKo) this.physics.triggerEnemyHit('super', true);
+    } else if (finalDamage > 0) {
       this.physics.triggerEnemyHit(tier, isKo);
     }
     this.emit();
@@ -517,6 +630,12 @@ export class GameController {
 
     this.state.buffs.defenseReduction = 0;
     this.state.playerHp = Math.max(0, this.state.playerHp - defendedDamage);
+    if (defendedDamage > 0) {
+      this.state.ultimateGauge = Math.min(
+        this.state.ultimateMaxGauge,
+        this.state.ultimateGauge + ULTIMATE_CONFIG.chargeOnEnemyHit,
+      );
+    }
     this.state.enemyWindupProgress = 1;
 
     const result: EnemyTurnResult = {
